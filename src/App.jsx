@@ -12,6 +12,7 @@ import KeuanganView from './components/Keuangan/KeuanganView.jsx';
 import InventarisView from './components/Inventaris/InventarisView.jsx';
 import SarprasView from './components/Pemeliharaan/SarprasView.jsx';
 import SetelView from './components/Pengaturan/SetelView.jsx';
+import { compressImage } from './lib/utils.js';
 
 // Helper Function: Dapatkan Rentang Tanggal Mingguan Runtut
 function getPastWeekRange(weeksAgo = 0) {
@@ -47,41 +48,81 @@ function getPastMonthRange(monthsAgo = 0) {
     endStr: lastDay.toISOString().slice(0, 10),
     label: targetDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
   };
+
+  return (
+    <div className="min-h-screen bg-slate-100 font-sans text-slate-800 flex flex-col items-center justify-start p-0 sm:p-4">
+      <div className="w-full max-w-md bg-slate-50 min-h-screen sm:min-h-[840px] sm:max-h-[920px] sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col relative border border-slate-200">
+        
+        {/* 🚀 HALAMAN PEMBUKA / SPLASH SCREEN */}
+        {showSplash ? (
+          <div className="fixed inset-0 sm:absolute z-50 bg-gradient-to-br from-teal-900 via-emerald-900 to-slate-950 text-white flex flex-col items-center justify-between p-8 text-center animate-fadeIn">
+            
+            {/* Bagian Atas: Spacer */}
+            <div className="w-full pt-4">
+              <span className="text-[10px] font-extrabold uppercase tracking-widest bg-emerald-400/20 text-emerald-300 px-3 py-1 rounded-full border border-emerald-400/30 backdrop-blur-md">
+                {appData?.pengaturan?.namaSekolah || 'SMPN 3 PULAU LAUT TENGAH'}
+              </span>
+            </div>
+
+            {/* Bagian Tengah: Logo, Nama, Kepanjangan & Tagline */}
+            <div className="flex flex-col items-center space-y-4 my-auto">
+              
+              {/* Bingkai Logo Seragam */}
+              <div className="w-24 h-24 bg-white/10 p-2 rounded-3xl border border-white/20 shadow-2xl backdrop-blur-md flex items-center justify-center animate-bounce">
+                <img 
+                  src={SATSET_BRAND.logoSrc || '/Satset-512.png'} 
+                  alt="Logo SATSET" 
+                  className="w-full h-full object-contain"
+                  onError={(e) => {
+                    e.target.style.display = 'none';
+                    if (e.target.nextSibling) {
+                      e.target.nextSibling.style.display = 'block';
+                    }
+                  }}
+                />
+                <span className="text-4xl hidden">🏫</span>
+              </div>
+
+              {/* Teks Identitas Aplikasi */}
+              <div className="space-y-1">
+                <h1 className="text-3xl font-black tracking-tight text-white">{SATSET_BRAND.namaAplikasi}</h1>
+                <p className="text-xs font-bold text-amber-300 tracking-wide uppercase">{SATSET_BRAND.tagline}</p>
+                <p className="text-xs text-emerald-200/90 font-medium max-w-[240px] mx-auto leading-relaxed pt-1">
+                  {SATSET_BRAND.kepanjangan}
+                </p>
+              </div>
+
+            </div>
+
+            {/* Bagian Bawah: Indicator Loading & Versi */}
+            <div className="w-full space-y-3 pb-4">
+              <div className="flex items-center justify-center gap-2">
+                <span className="w-2 h-2 bg-emerald-400 rounded-full animate-ping" />
+                <span className="text-[11px] font-semibold text-teal-200/80">Memuat Aplikasi...</span>
+              </div>
+              <p className="text-[9px] text-slate-400 font-mono">
+                {SATSET_BRAND.versi || 'v2.5 PWA Build 2026'}
+              </p>
+            </div>
+
+          </div>
+        ) : (
+          /* TAMPILAN UTAMA APLIKASI ANDA SETELAH SPLASH SCREEN */
+          <>
+            {/* Top Header */}
+            <header className="...">
+              {/* ... isi header Anda ... */}
+            </header>
+
+            {/* Main Content & Navigasi */}
+            {/* ... */}
+          </>
+        )}
+
+      </div>
+    </div>
+  );
 }
-
-// Helper Kompresi Gambar Client-Side
-export const compressImage = (file, maxWidth = 800, quality = 0.7) => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = (event) => {
-      const img = new Image();
-      img.src = event.target.result;
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-
-        if (width > maxWidth) {
-          height = Math.round((height * maxWidth) / width);
-          width = maxWidth;
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        // Convert ke format Base64 / Data URL JPEG terkompresi
-        const compressedBase64 = canvas.toDataURL('image/jpeg', quality);
-        resolve(compressedBase64);
-      };
-      img.onerror = (err) => reject(err);
-    };
-    reader.onerror = (err) => reject(err);
-  });
-};
 
 const renderBadgeKondisi = (kondisiRaw) => {
   const k = (kondisiRaw || '').toLowerCase();
@@ -115,6 +156,19 @@ const renderBadgeKondisi = (kondisiRaw) => {
 };
 
 export default function App() {
+  // State untuk Splash Screen Pembuka
+  const [showSplash, setShowSplash] = useState(true);
+
+  useEffect(() => {
+    // Sembunyikan splash screen otomatis setelah 2.5 detik
+    const timer = setTimeout(() => {
+      setShowSplash(false);
+    }, 2500);
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  // ... state dan logika App.jsx Anda lainnya tetap ...
   // Read Role awal dari LocalStorage (Default: 'bendahara' atau 'kepala_sekolah')
   const [role, setRole] = useState(() => {
     return localStorage.getItem('satset_user_role') || 'kepala_sekolah';
@@ -232,6 +286,7 @@ export default function App() {
   const [showMutasiModal, setShowMutasiModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(null);
   const [showToast, setShowToast] = useState('');
+  const [showSwitchRoleModal, setShowSwitchRoleModal] = useState(false);
 
   useEffect(() => {
     async function fetchLokasiMaster() {
@@ -1012,26 +1067,10 @@ export default function App() {
             </div>
           </div>
 
-          {/* TOMBOL SWITCH ROLE BER-PIN */}
+          {/* TOMBOL INDIKATOR & TRIGGER POP-UP ROLE */}
           <div className="flex items-center gap-1.5">
             <button
-              onClick={() => {
-                const target = prompt('Ganti Peran ke: ( admin / bendahara / kepsek )')?.toLowerCase().trim();
-                if (!target) return;
-
-                if (target === 'admin' || target === 'master') {
-                  const pin = prompt('Masukkan PIN Master Admin Sarpras:');
-                  if (pin) handleSwitchRoleWithPin('admin', pin);
-                } else if (target === 'bendahara') {
-                  const pin = prompt('Masukkan PIN Akses Bendahara:');
-                  if (pin) handleSwitchRoleWithPin('bendahara', pin);
-                } else if (target === 'kepsek' || target === 'kepala_sekolah') {
-                  const pin = prompt('Masukkan PIN Akses Kepala Sekolah:');
-                  if (pin) handleSwitchRoleWithPin('kepala_sekolah', pin);
-                } else {
-                  triggerToast('⚠️ Peran tidak dikenal. Pilih: admin, bendahara, atau kepsek');
-                }
-              }}
+              onClick={() => setShowSwitchRoleModal(true)}
               className="flex items-center gap-1.5 bg-black/30 hover:bg-black/40 text-white px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-white/20 transition-all active:scale-95 backdrop-blur-sm shadow-inner"
               title="Klik untuk Ganti Peran (PIN Protected)"
             >
@@ -1383,6 +1422,21 @@ export default function App() {
             appData={appData}
             activeTheme={activeTheme}
           />
+        )}
+
+        {/* MODAL KUSTOM POP-UP GANTI PERAN BER-PIN */}
+        {showSwitchRoleModal && (
+          <ModalSwitchRoleWithPin
+            onClose={() => setShowSwitchRoleModal(false)}
+            onSwitchRole={handleSwitchRoleWithPin}
+            currentRole={role}
+            activeTheme={activeTheme}
+          />
+        )}
+
+        {/* MODAL TENTANG APLIKASI */}
+        {showAboutModal && (
+          <AboutModal onClose={() => setShowAboutModal(false)} />
         )}
 
       </div>
@@ -2212,6 +2266,66 @@ function ModalQuickScan({ onClose, inventarisList, onSelectAsset, triggerToast }
   );
 }
 
+// Sub-Komponen Modal Tentang Aplikasi SATSET
+function AboutModal({ onClose }) {
+  return (
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+      <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl my-auto border border-slate-100 text-slate-800 relative">
+        
+        {/* Tombol Tutup X */}
+        <button 
+          onClick={onClose}
+          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold flex items-center justify-center text-sm transition-colors"
+        >
+          ✕
+        </button>
+
+        {/* Header Modal */}
+        <div className="text-center space-y-2 pt-2">
+          <div className="w-16 h-16 bg-emerald-800 p-2 rounded-2xl mx-auto shadow-md flex items-center justify-center">
+            <img 
+              src={SATSET_BRAND.logoSrc || '/Satset-512.png'} 
+              alt="Logo SATSET" 
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <div>
+            <h3 className="font-black text-xl text-slate-900 tracking-tight">{SATSET_BRAND.namaAplikasi}</h3>
+            <p className="text-[11px] font-bold text-emerald-700 tracking-wide uppercase">{SATSET_BRAND.tagline}</p>
+          </div>
+        </div>
+
+        {/* Deskripsi */}
+        <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-2 text-xs leading-relaxed text-slate-600">
+          <p className="font-semibold text-slate-800 text-[11px] uppercase tracking-wider">
+            {SATSET_BRAND.kepanjangan}
+          </p>
+          <p className="text-[11px]">
+            {SATSET_BRAND.deskripsiResmi}
+          </p>
+        </div>
+
+        {/* Versi & Footer */}
+        <div className="border-t pt-3 flex justify-between items-center text-[10px] text-slate-400 font-mono">
+          <span>Pengembalian & Sarpras</span>
+          <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+            {SATSET_BRAND.versi}
+          </span>
+        </div>
+
+        {/* Tombol Tutup */}
+        <button
+          onClick={onClose}
+          className="w-full py-3 bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs rounded-xl shadow transition-all active:scale-95"
+        >
+          Tutup Informasi
+        </button>
+
+      </div>
+    </div>
+  );
+}
+
 // Sub-Komponen Modal Permintaan WO Baru
 function ModalBuatWO({ onClose, onSave, inventarisList = [], requesterList = [], activeTheme, triggerToast }) {
   const [requestorType, setRequestorType] = useState(
@@ -2689,7 +2803,7 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
     inventaris: 'LAPORAN REKAPITULASI INVENTARIS & KARTU RUANGAN (KIR)',
     penghapusan: 'BERITA ACARA PENGHAPUSAN / PEMUSNAHAN ASET SEKOLAH'
   };
-
+  
   const htmlContent = `
     <!DOCTYPE html>
     <html>
@@ -3147,3 +3261,115 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
   printWin.document.write(htmlContent);
   printWin.document.close();
 };
+
+// Sub-Komponen Modal Pop-Up Ganti Peran Modern
+  function ModalSwitchRoleWithPin({ onClose, onSwitchRole, currentRole, activeTheme }) {
+    const [selectedTargetRole, setSelectedTargetRole] = useState('kepala_sekolah');
+    const [pinInput, setPinInput] = useState('');
+
+    const handleSubmit = (e) => {
+      e.preventDefault();
+      if (!pinInput) return;
+
+      const isSuccess = onSwitchRole(selectedTargetRole, pinInput);
+      if (isSuccess) {
+        onClose();
+      } else {
+        setPinInput(''); // Reset PIN jika salah
+      }
+    };
+
+    return (
+      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+        <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto border border-slate-100">
+          <div className="flex justify-between items-center border-b pb-2">
+            <div>
+              <h3 className="font-extrabold text-base text-slate-800">🔒 Akses Hak Peran</h3>
+              <p className="text-[10px] text-slate-500">
+                Peran Aktif: <strong className="uppercase text-emerald-700">{currentRole.replace('_', ' ')}</strong>
+              </p>
+            </div>
+            <button onClick={onClose} className="text-slate-400 font-bold text-sm hover:text-slate-700">✕</button>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1.5">
+                1. Pilih Peran Target
+              </label>
+              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTargetRole('bendahara')}
+                  className={`py-2 px-1 rounded-xl border text-center transition-all ${
+                    selectedTargetRole === 'bendahara'
+                      ? 'bg-blue-50 border-blue-500 text-blue-900 font-extrabold shadow-xs'
+                      : 'bg-slate-50 border-slate-200 text-slate-600'
+                  }`}
+                >
+                  💼 Bendahara
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedTargetRole('kepala_sekolah')}
+                  className={`py-2 px-1 rounded-xl border text-center transition-all ${
+                    selectedTargetRole === 'kepala_sekolah'
+                      ? 'bg-amber-50 border-amber-500 text-amber-900 font-extrabold shadow-xs'
+                      : 'bg-slate-50 border-slate-200 text-slate-600'
+                  }`}
+                >
+                  👑 Kepsek
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedTargetRole('admin')}
+                  className={`py-2 px-1 rounded-xl border text-center transition-all ${
+                    selectedTargetRole === 'admin'
+                      ? 'bg-slate-900 border-slate-900 text-white font-extrabold shadow-xs'
+                      : 'bg-slate-50 border-slate-200 text-slate-600'
+                  }`}
+                >
+                  ⚡ Admin
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
+                2. Masukkan PIN Akses ({selectedTargetRole.replace('_', ' ').toUpperCase()})
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="Masukkan PIN Akses..."
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                required
+                autoFocus
+                className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-mono text-center text-lg font-black tracking-widest text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                className="py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded-xl"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className={`py-2.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow`}
+              >
+                Verifikasi & Masuk
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }

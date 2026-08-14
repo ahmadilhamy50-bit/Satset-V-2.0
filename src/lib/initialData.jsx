@@ -4,8 +4,11 @@ export const Icons = {
   Home: ({ size = 20, className = "" }) => (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
   ),
-  Wallet: ({ size = 20, className = "" }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v14a2 2 0 0 2 2h14a1 1 0 0 0 1-1v-3"/><path d="M18 12h.01"/><rect width="6" height="8" x="16" y="8" rx="1"/></svg>
+ Wallet: ({ size = 20, className = "" }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3" />
+      <path d="M18 12a2 2 0 0 0 0 4h4v-4z" />
+    </svg>
   ),
   Box: ({ size = 20, className = "" }) => (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
@@ -83,7 +86,7 @@ export const SATSET_BRAND = {
   kepanjangan: 'Sistem Aset Sekolah Terpadu',
   tagline: 'Cepat, Tepat, Tercatat',
   deskripsiResmi: 'SATSET (Sistem Aset Sekolah Terpadu) adalah aplikasi berbasis web Progressive Web App (PWA) yang dirancang untuk membantu sekolah mengelola aset, inventaris, keuangan operasional, dan layanan sarana prasarana secara terintegrasi dalam satu platform.',
-  logoSrc: '/Satset-512.png',
+  logoSrc: 'Satset-512.png',
   versi: 'v2.5 PWA Build 2026'
 };
 

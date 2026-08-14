@@ -11,36 +11,58 @@ export default function BerandaView({
 }) {
   return (
     <div className="space-y-4">
-      {/* Executive Summary Card */}
-      <div className={`${activeTheme.card} text-white p-4 rounded-2xl shadow-md space-y-2 transition-colors duration-300 relative overflow-hidden`}>
-        <div className="flex justify-between items-start relative z-10">
-          <div>
-            <span className="text-[11px] font-extrabold text-amber-300 tracking-wide block uppercase">{appData.pengaturan.namaSekolah}</span>
-            <h2 className="text-lg font-bold">Ringkasan Operasional</h2>
-          </div>
-          <button 
+      {/* KARTU UTAMA RINGKASAN OPERASIONAL (GAYA EKSEKUTIF KOMPAK) */}
+      <div className="bg-gradient-to-r from-teal-800 via-emerald-800 to-slate-900 text-white p-3.5 rounded-3xl shadow-lg border border-teal-700/50 space-y-2 relative overflow-hidden">
+        
+        {/* Efek Glow Dekoratif */}
+        <div className="absolute -right-6 -bottom-6 w-28 h-28 bg-white/10 rounded-full blur-2xl pointer-events-none" />
+
+        {/* Header Atas Kartu */}
+        <div className="flex justify-between items-center relative z-10">
+          
+          {/* 💡 NAMA SEKOLAH IDENTIK DENGAN 'PEMANTAUAN EKSEKUTIF' */}
+          <span className="text-[10px] font-extrabold uppercase tracking-wider bg-emerald-400/20 text-emerald-200 px-3 py-1 rounded-full border border-emerald-400/30 shadow-sm backdrop-blur-md">
+            👑 SMPN 3 PULAU LAUT TENGAH
+          </span>
+
+          {/* Tombol Info SATSET */}
+          <button
             onClick={() => setShowAboutModal(true)}
-            className="text-[10px] bg-white/20 hover:bg-white/30 text-white px-2 py-1 rounded-lg backdrop-blur-sm font-semibold flex items-center gap-1 border border-white/20"
+            className="flex items-center gap-1 bg-white/10 hover:bg-white/20 text-white px-2.5 py-0.5 rounded-full text-[10px] font-bold border border-white/20 transition-all active:scale-95 backdrop-blur-sm"
           >
-            <span>{SATSET_BRAND.namaAplikasi}</span>
-            <Icons.Info size={12} />
+            <span>SATSET</span>
+            <span className="text-xs">ⓘ</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 pt-2 relative z-10">
-          <div className="bg-white/10 backdrop-blur-sm p-3 rounded-xl border border-white/10">
-            <span className="text-[11px] opacity-90 font-medium block">Kas Operasional</span>
-            <span className="text-base font-extrabold text-white">
-              Rp {appData.kas.operasional.toLocaleString('id-ID')}
+        {/* Judul Utama Kartu (Lebih Tipis & Kompak) */}
+        <div className="pt-0.5 relative z-10">
+          <h2 className="text-xl font-extrabold tracking-tight text-white">Ringkasan Operasional</h2>
+        </div>
+
+        {/* Sub-Kartu Kas (Inner Cards Kompak) */}
+        <div className="grid grid-cols-2 gap-2 relative z-10 pt-0.5">
+          
+          {/* Sub-Kartu Kas Operasional */}
+          <div className="bg-white/10 backdrop-blur-md p-2.5 rounded-2xl border border-white/15 space-y-0.5 shadow-inner">
+            <span className="text-[10px] text-teal-100/80 font-bold block">
+              Kas Operasional
             </span>
+            <p className="text-sm font-extrabold text-white">
+              Rp {(appData?.kas?.operasional || 0).toLocaleString('id-ID')}
+            </p>
           </div>
 
-          <div className="bg-white/10 backdrop-blur-sm p-3 rounded-xl border border-white/10">
-            <span className="text-[11px] opacity-90 font-medium block">Kas Infak ({100 - appData.pengaturan.rasioOpsPct}%)</span>
-            <span className="text-base font-extrabold text-white">
-              Rp {appData.kas.infak.toLocaleString('id-ID')}
+          {/* Sub-Kartu Kas Infak */}
+          <div className="bg-white/10 backdrop-blur-md p-2.5 rounded-2xl border border-white/15 space-y-0.5 shadow-inner">
+            <span className="text-[10px] text-teal-100/80 font-bold block">
+              Kas Infak (70%)
             </span>
+            <p className="text-sm font-extrabold text-white">
+              Rp {(appData?.kas?.infak || 0).toLocaleString('id-ID')}
+            </p>
           </div>
+
         </div>
       </div>
 
