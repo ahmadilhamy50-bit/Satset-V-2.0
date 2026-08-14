@@ -983,25 +983,36 @@ export default function App() {
     <div className="min-h-screen bg-slate-100 font-sans text-slate-800 flex flex-col items-center justify-start p-0 sm:p-4">
       <div className="w-full max-w-md bg-slate-50 min-h-screen sm:min-h-[840px] sm:max-h-[920px] sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col relative border border-slate-200">
         
-        {/* Top Header */}
+       {/* Top Header */}
         <header className={`${activeTheme.header} p-3.5 sticky top-0 z-20 shadow-md flex justify-between items-center transition-colors duration-300 print:hidden`}>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
+            
+            {/* LOGO IDENTIK DENGAN HALAMAN SETEL */}
             <button 
               onClick={() => setShowAboutModal(true)}
-              className="w-10 h-10 bg-white/10 hover:bg-white/20 p-1 rounded-2xl border border-white/20 transition-transform active:scale-95 shrink-0 flex items-center justify-center overflow-hidden"
+              className="shrink-0 transition-transform active:scale-95"
+              title="Tentang Aplikasi"
             >
-              <img src={SATSET_BRAND.logoSrc} alt="Logo SATSET" className="w-full h-full object-contain" />
+              <img 
+                src={SATSET_BRAND.logoSrc} 
+                alt="Logo SATSET" 
+                className="w-12 h-12 object-contain bg-white/10 p-1 rounded-2xl border border-white/20 shrink-0" 
+              />
             </button>
+
             <div>
               <div className="flex items-center gap-1.5">
-                <h1 className="font-black text-lg tracking-tight leading-none">{SATSET_BRAND.namaAplikasi}</h1>
-                <span className={`${activeTheme.headerBadge} text-[9px] px-1.5 py-0.5 rounded-md tracking-wider uppercase`}>PWA</span>
+                <h1 className="font-extrabold text-xl tracking-wide leading-none">{SATSET_BRAND.namaAplikasi}</h1>
+                <span className={`${activeTheme.headerBadge} text-[9px] px-1.5 py-0.5 rounded-md tracking-wider uppercase font-extrabold`}>PWA</span>
               </div>
               <p className="text-[10px] font-bold text-amber-300 tracking-wide mt-0.5">{SATSET_BRAND.tagline}</p>
+              {SATSET_BRAND.kepanjangan && (
+                <p className="text-[11px] text-emerald-200 font-medium tracking-wide opacity-90">{SATSET_BRAND.kepanjangan}</p>
+              )}
             </div>
           </div>
-          
-          {/* 💡 LANGKAH 3: TOMBOL SWITCH ROLE BER-PIN DI HEADER */}
+
+          {/* TOMBOL SWITCH ROLE BER-PIN */}
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => {
@@ -1021,7 +1032,7 @@ export default function App() {
                   triggerToast('⚠️ Peran tidak dikenal. Pilih: admin, bendahara, atau kepsek');
                 }
               }}
-              className="flex items-center gap-1.5 bg-black/30 hover:bg-black/40 text-white px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-white/20 transition-all active:scale-95 backdrop-blur-sm"
+              className="flex items-center gap-1.5 bg-black/30 hover:bg-black/40 text-white px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-white/20 transition-all active:scale-95 backdrop-blur-sm shadow-inner"
               title="Klik untuk Ganti Peran (PIN Protected)"
             >
               <span className={`w-2 h-2 rounded-full ${
