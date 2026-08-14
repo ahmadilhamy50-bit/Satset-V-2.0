@@ -28,7 +28,7 @@ export default function BerandaView({
           {/* Tombol Info SATSET */}
           <button
             onClick={() => setShowAboutModal(true)}
-            className="flex items-center gap-1 bg-white/10 hover:bg-white/20 text-white px-2.5 py-0.5 rounded-full text-[10px] font-bold border border-white/20 transition-all active:scale-95 backdrop-blur-sm"
+            className="flex items-center gap-1 bg-w/10 hover:bg-white/20 text-white px-2.5 py-0.5 rounded-full text-[10px] font-bold border border-white/20 transition-all active:scale-95 backdrop-blur-sm"
           >
             <span>SATSET</span>
             <span className="text-xs">ⓘ</span>

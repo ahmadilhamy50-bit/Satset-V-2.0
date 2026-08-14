@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { Icons, SATSET_BRAND, themePresets } from '../../lib/initialData';
 
 export default function SetelView({
@@ -27,6 +27,161 @@ export default function SetelView({
   setShowAboutModal
 }) {
   const restoreFileInputRef = useRef(null);
+  // State untuk Modal Ubah Saldo Kas
+  const [showSaldoModal, setShowSaldoModal] = useState(false);
+  const [tempKasOps, setTempKasOps] = useState(appData?.kas?.operasional || 0);
+  const [tempKasInfak, setTempKasInfak] = useState(appData?.kas?.infak || 0);
+
+  // State Tambahan untuk Keamanan
+  const [inputPin, setInputPin] = useState('');
+  const [alasanPenyesuaian, setAlasanPenyesuaian] = useState('');// State Accordion & Modal Konfirmasi Reset
+  const [isDatabaseAccordionOpen, setIsDatabaseAccordionOpen] = useState(false);
+  const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
+  const [confirmResetText, setConfirmResetText] = useState('');
+
+  // Fungsi Eksekusi Bersihkan Data Demo
+  const executeResetDemoData = () => {
+    if (confirmResetText !== 'HAPUS') {
+      alert('⚠️ Konfirmasi gagal. Silakan ketik "HAPUS" dengan benar.');
+      return;
+    }
+
+    setAppData((prev) => ({
+      ...prev,
+      inventaris: [],
+      transaksi: [],
+      pemeliharaan: [],
+      mutasiAsetHistory: [],
+      aktivitasTerkini: [
+        {
+          id: 'akt-reset-' + Date.now(),
+          jenis: 'sistem',
+          ikon: '⚙️',
+          judul: 'Sistem Diinisialisasi',
+          deskripsi: 'Data demo telah dibersihkan. Aplikasi siap digunakan!',
+          waktu: 'Baru saja'
+        }
+      ]
+    }));
+
+    setShowResetConfirmModal(false);
+    setConfirmResetText('');
+    alert('✅ Berhasil! Seluruh data demo telah dikosongkan.');
+  };
+
+
+  const handleSaveSaldoAwal = () => {
+    // 1. Verifikasi PIN Otorisasi (Contoh PIN Admin/Kepsek: 123456)
+    if (inputPin !== '757580') {
+      alert('⚠️ PIN Otorisasi Salah! Perubahan saldo ditolak.');
+      return;
+    }
+
+    if (!alasanPenyesuaian.trim()) {
+      alert('⚠️ Harap isi alasan penyesuaian saldo untuk keperluan audit!');
+      return;
+    }
+
+    const saldoOpsLama = appData?.kas?.operasional || 0;
+    const saldoInfakLama = appData?.kas?.infak || 0;
+
+    const selisihOps = Number(tempKasOps) - saldoOpsLama;
+    const selisihInfak = Number(tempKasInfak) - saldoInfakLama;
+
+    const newAuditTransactions = [];
+    const tglHariIni = new Date().toISOString().split('T')[0];
+
+    // 2. Buat Jurnal Penyesuaian Kas Operasional jika ada selisih
+    if (selisihOps !== 0) {
+      newAuditTransactions.push({
+        id: 'trx-adj-ops-' + Date.now(),
+        no: `ADJ-OPS/${Date.now().toString().slice(-4)}`,
+        tipe: selisihOps > 0 ? 'penerimaan' : 'pengeluaran',
+        jenisPengeluaran: 'penyesuaian',
+        sumber: 'Kas Operasional',
+        nominal: Math.abs(selisihOps),
+        tgl: tglHariIni,
+        ket: `[AUDIT ADJUSTMENT] ${alasanPenyesuaian} (Selisih: Rp ${selisihOps.toLocaleString('id-ID')})`,
+        detailKas: 'Kas Operasional'
+      });
+    }
+
+    // 3. Buat Jurnal Penyesuaian Kas Infak jika ada selisih
+    if (selisihInfak !== 0) {
+      newAuditTransactions.push({
+        id: 'trx-adj-inf-' + Date.now(),
+        no: `ADJ-INF/${Date.now().toString().slice(-4)}`,
+        tipe: selisihInfak > 0 ? 'penerimaan' : 'pengeluaran',
+        jenisPengeluaran: 'penyesuaian',
+        sumber: 'Infak',
+        nominal: Math.abs(selisihInfak),
+        tgl: tglHariIni,
+        ket: `[AUDIT ADJUSTMENT] ${alasanPenyesuaian} (Selisih: Rp ${selisihInfak.toLocaleString('id-ID')})`,
+        detailKas: 'Kas Infak'
+      });
+    }
+
+    // 4. Update Data Aplikasi + Tambahkan ke Riwayat Transaksi & Aktivitas
+    setAppData((prev) => ({
+      ...prev,
+      kas: {
+        operasional: Number(tempKasOps),
+        infak: Number(tempKasInfak)
+      },
+      transaksi: [...newAuditTransactions, ...prev.transaksi],
+      aktivitasTerkini: [
+        {
+          id: 'akt-adj-' + Date.now(),
+          jenis: 'keuangan',
+          ikon: '⚖️',
+          judul: 'Penyesuaian Saldo Kas Manual',
+          deskripsi: `Oleh Admin. Alasan: ${alasanPenyesuaian}`,
+          waktu: 'Baru saja'
+        },
+        ...prev.aktivitasTerkini
+      ]
+    }));
+
+    // Reset form modal
+    setShowSaldoModal(false);
+    setInputPin('');
+    setAlasanPenyesuaian('');
+    alert('✅ Saldo berhasil disesuaikan dan dicatat dalam Jurnal Audit!');
+  };
+
+  // Reset Total Data Demo (Hapus Transaksi & Inventaris)
+  const handleResetDemoData = () => {
+    const confirmFirst = window.confirm(
+      'Apakah Anda yakin ingin MENGHAPUS SEMUA DATA DEMO?\n\nSemua riwayat transaksi, inventaris, dan pemeliharaan akan dikosongkan untuk persiapan penggunaan pertama kali.'
+    );
+
+    if (confirmFirst) {
+      const confirmSecond = window.prompt(
+        'Ketik "HAPUS" untuk mengonfirmasi pembersihan total data demo:'
+      );
+
+      if (confirmSecond === 'HAPUS') {
+        setAppData((prev) => ({
+          ...prev,
+          inventaris: [],
+          transaksi: [],
+          pemeliharaan: [],
+          mutasiAsetHistory: [],
+          aktivitasTerkini: [
+            {
+              id: 'akt-reset-' + Date.now(),
+              jenis: 'sistem',
+              ikon: '⚙️',
+              judul: 'Sistem Diinisialisasi',
+              deskripsi: 'Data demo telah dibersihkan. Aplikasi siap digunakan!',
+              waktu: 'Baru saja'
+            }
+          ]
+        }));
+        alert('Berhasil! Seluruh data demo telah dikosongkan.');
+      }
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -37,7 +192,7 @@ export default function SetelView({
 
       <div className="space-y-3">
         {/* SEKSI 0: TENTANG APLIKASI SATSET */}
-        <div className="bg-gradient-to-r from-emerald-800 to-teal-900 text-white rounded-2xl p-4 shadow-sm border border-emerald-700 space-y-3">
+        <div className="bg-gradient-to-r from-emerald-700 to-teal-900 text-white rounded-2xl p-4 shadow-sm border border-emerald-700 space-y-3">
           <div className="flex items-center gap-3">
             <img 
               src={SATSET_BRAND.logoSrc} 
@@ -385,6 +540,207 @@ export default function SetelView({
             </div>
           )}
         </div>
+
+        {/* KELOMPOK MENU: MANAJEMEN DATABASE & SALDO (ACCORDION TERTUTUP) */}
+        
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden transition-all duration-200">
+          
+          {/* Header Accordion */}
+          <button
+            onClick={() => setIsDatabaseAccordionOpen(!isDatabaseAccordionOpen)}
+            className="w-full p-4 flex items-center justify-between bg-white hover:bg-slate-50 transition-colors text-left"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700 font-bold text-base">
+                🗄️
+              </div>
+              <div>
+                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Manajemen Database & Saldo
+                </h3>
+                <p className="text-[10px] text-slate-400">Pengaturan saldo kas awal & pembersihan data demo</p>
+              </div>
+            </div>
+            <span className={`text-xs text-slate-400 transition-transform duration-200 ${isDatabaseAccordionOpen ? 'rotate-180' : ''}`}>
+              ▼
+            </span>
+          </button>
+
+          {/* Konten Isi Accordion */}
+          {isDatabaseAccordionOpen && (
+            <div className="p-4 pt-1 border-t border-slate-100 space-y-2.5 bg-slate-50/50">
+              
+              {/* Tombol Set Saldo Awal */}
+              <button
+                onClick={() => {
+                  setTempKasOps(appData?.kas?.operasional || 0);
+                  setTempKasInfak(appData?.kas?.infak || 0);
+                  setShowSaldoModal(true);
+                }}
+                className="w-full flex items-center justify-between p-3 rounded-xl bg-white hover:bg-slate-100/80 border border-slate-200 transition-all text-left shadow-2xs"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="text-base">💰</span>
+                  <div>
+                    <p className="text-xs font-bold text-slate-800">Atur Saldo Awal Kas</p>
+                    <p className="text-[10px] text-slate-500">Sesuaikan nominal Kas Operasional & Infak</p>
+                  </div>
+                </div>
+                <span className="text-xs text-slate-400">➔</span>
+              </button>
+
+              {/* Tombol Hapus Data Demo */}
+              <button
+                onClick={() => setShowResetConfirmModal(true)}
+                className="w-full flex items-center justify-between p-3 rounded-xl bg-rose-50/80 hover:bg-rose-100/80 border border-rose-200/80 transition-all text-left group shadow-2xs"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="text-base">🗑️</span>
+                  <div>
+                    <p className="text-xs font-bold text-rose-700">Bersihkan Data Demo</p>
+                    <p className="text-[10px] text-rose-500">Kosongkan aset, transaksi & WO untuk pakai baru</p>
+                  </div>
+                </div>
+                <span className="text-xs text-rose-400 group-hover:translate-x-0.5 transition-transform">➔</span>
+              </button>
+
+            </div>
+          )}
+        </div>
+
+        {/* MODAL EDIT SALDO KAS */}
+        {showSaldoModal && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-xs w-full p-5 space-y-4 shadow-2xl border border-slate-100 text-slate-800">
+              
+              <div className="text-center space-y-1">
+                <h3 className="font-extrabold text-base text-slate-900">Atur Saldo Awal Kas</h3>
+                <p className="text-[11px] text-slate-500">Masukkan saldo nyata sekolah saat ini</p>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 block mb-1">
+                    Kas Operasional (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    value={tempKasOps}
+                    onChange={(e) => setTempKasOps(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 block mb-1">
+                    Kas Infak (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    value={tempKasInfak}
+                    onChange={(e) => setTempKasInfak(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Input Alasan Audit */}
+              <div>
+                <label className="text-[10px] font-bold text-slate-600 block mb-1">Alasan Penyesuaian</label>
+                <input
+                  type="text"
+                  placeholder="Misal: Hasil Opname Kas Fisik / Koreksi Note"
+                  value={alasanPenyesuaian}
+                  onChange={(e) => setAlasanPenyesuaian(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl outline-none"
+                />
+              </div>
+
+              {/* Input PIN Otorisasi */}
+              <div>
+                <label className="text-[10px] font-bold text-rose-600 block mb-1">PIN Otorisasi Super Admin</label>
+                <input
+                  type="password"
+                  maxLength={6}
+                  placeholder="Masukkan PIN"
+                  value={inputPin}
+                  onChange={(e) => setInputPin(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-bold border border-rose-200 bg-rose-50/50 rounded-xl outline-none"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  onClick={() => setShowSaldoModal(false)}
+                  className="w-1/2 py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs"
+                >
+                  Batal
+                </button>
+                <button
+                  onClick={handleSaveSaldoAwal}
+                  className={`${activeTheme?.button || 'bg-emerald-800 text-white'} w-1/2 py-2.5 rounded-xl font-bold text-xs shadow-xs`}
+                >
+                  Simpan
+                </button>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* MODAL POP-UP KONFIRMASI RESET DATA DEMO */}
+        {showResetConfirmModal && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-fadeIn">
+            <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-slate-100 text-slate-800 my-auto">
+              
+              {/* Icon Warning */}
+              <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto text-2xl shadow-inner">
+                ⚠️
+              </div>
+
+              <div className="text-center space-y-1.5">
+                <h3 className="font-extrabold text-base text-slate-900">
+                  Hapus Semua Data Demo?
+                </h3>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Semua riwayat <span className="font-bold text-slate-700">transaksi, inventaris, dan pemeliharaan</span> akan dikosongkan untuk persiapan penggunaan pertama kali.
+                </p>
+              </div>
+
+              <div className="bg-rose-50 p-3 rounded-2xl border border-rose-100 space-y-1.5">
+                <label className="text-[10px] font-bold text-rose-700 block">
+                  Ketik kata "HAPUS" untuk mengonfirmasi:
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ketik HAPUS"
+                  value={confirmResetText}
+                  onChange={(e) => setConfirmResetText(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-bold text-center border border-rose-200 bg-white rounded-xl focus:ring-2 focus:ring-rose-500 outline-none uppercase"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  onClick={() => {
+                    setShowResetConfirmModal(false);
+                    setConfirmResetText('');
+                  }}
+                  className="w-1/2 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-bold text-xs transition-colors"
+                >
+                  Batal
+                </button>
+                <button
+                  onClick={executeResetDemoData}
+                  className="w-1/2 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs shadow-xs transition-all active:scale-95"
+                >
+                  Ya, Bersihkan
+                </button>
+              </div>
+
+            </div>
+          </div>
+        )}
 
         {/* SEKSI 5: BACKUP & RESTORE */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden transition-all">

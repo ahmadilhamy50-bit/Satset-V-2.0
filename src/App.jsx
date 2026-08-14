@@ -180,7 +180,7 @@ export default function App() {
     return savedPin ? JSON.parse(savedPin) : {
       bendahara: '1234',
       kepala_sekolah: '5555',
-      admin: '9999'
+      admin: '757580'
     };
   });
 

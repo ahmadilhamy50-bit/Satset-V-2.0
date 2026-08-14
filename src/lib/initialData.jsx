@@ -97,7 +97,7 @@ export const themePresets = {
     header: 'bg-emerald-800 text-white',
     headerBadge: 'bg-amber-500 text-slate-950 font-extrabold',
     headerSub: 'text-emerald-200',
-    card: 'bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-900',
+    card: 'bg-gradient-to-r from-teal-800 via-emerald-800 to-slate-900',
     button: 'bg-emerald-800 hover:bg-emerald-900 text-white',
     navActive: 'text-emerald-800',
     badge: 'bg-emerald-100 text-emerald-800',
