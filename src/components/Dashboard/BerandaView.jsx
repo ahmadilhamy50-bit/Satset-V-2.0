@@ -11,8 +11,8 @@ export default function BerandaView({
 }) {
   return (
     <div className="space-y-4">
-      {/* KARTU UTAMA RINGKASAN OPERASIONAL (GAYA EKSEKUTIF KOMPAK) */}
-      <div className="bg-gradient-to-r from-teal-800 via-emerald-800 to-slate-900 text-white p-3.5 rounded-3xl shadow-lg border border-teal-700/50 space-y-2 relative overflow-hidden">
+      {/* KARTU UTAMA RINGKASAN OPERASIONAL (DINAMIS TEMA - TYPOGRAPHY EXISTING DIMAINTAIN) */}
+      <div className={`${activeTheme?.card || 'bg-gradient-to-r from-teal-800 via-emerald-800 to-slate-900'} text-white p-3.5 rounded-3xl shadow-lg border border-white/15 space-y-2 relative overflow-hidden transition-all duration-300`}>
         
         {/* Efek Glow Dekoratif */}
         <div className="absolute -right-6 -bottom-6 w-28 h-28 bg-white/10 rounded-full blur-2xl pointer-events-none" />
@@ -20,9 +20,9 @@ export default function BerandaView({
         {/* Header Atas Kartu */}
         <div className="flex justify-between items-center relative z-10">
           
-          {/* 💡 NAMA SEKOLAH IDENTIK DENGAN 'PEMANTAUAN EKSEKUTIF' */}
-          <span className="text-[10px] font-extrabold uppercase tracking-wider bg-emerald-400/20 text-emerald-200 px-3 py-1 rounded-full border border-emerald-400/30 shadow-sm backdrop-blur-md">
-            👑 SMPN 3 PULAU LAUT TENGAH
+          {/* 💡 NAMA SEKOLAH (MEMPERTAHANKAN BADGE & EMOJI MAHKOTA) */}
+          <span className="text-[10px] font-extrabold uppercase tracking-wider bg-white/20 text-white px-3 py-1 rounded-full border border-white/30 shadow-sm backdrop-blur-md">
+            👑 {appData?.pengaturan?.namaSekolah || 'SMPN 3 PULAU LAUT TENGAH'}
           </span>
 
           {/* Tombol Info SATSET */}
@@ -35,9 +35,11 @@ export default function BerandaView({
           </button>
         </div>
 
-        {/* Judul Utama Kartu (Lebih Tipis & Kompak) */}
+        {/* Judul Utama Kartu (Mempertahankan text-xl font-extrabold milik Anda) */}
         <div className="pt-0.5 relative z-10">
-          <h2 className="text-xl font-extrabold tracking-tight text-white">Ringkasan Operasional</h2>
+          <h2 className="text-xl font-extrabold tracking-tight text-white">
+            Ringkasan Operasional
+          </h2>
         </div>
 
         {/* Sub-Kartu Kas (Inner Cards Kompak) */}
@@ -45,7 +47,7 @@ export default function BerandaView({
           
           {/* Sub-Kartu Kas Operasional */}
           <div className="bg-white/10 backdrop-blur-md p-2.5 rounded-2xl border border-white/15 space-y-0.5 shadow-inner">
-            <span className="text-[10px] text-teal-100/80 font-bold block">
+            <span className="text-[10px] text-white/80 font-bold block">
               Kas Operasional
             </span>
             <p className="text-sm font-extrabold text-white">
@@ -55,7 +57,7 @@ export default function BerandaView({
 
           {/* Sub-Kartu Kas Infak */}
           <div className="bg-white/10 backdrop-blur-md p-2.5 rounded-2xl border border-white/15 space-y-0.5 shadow-inner">
-            <span className="text-[10px] text-teal-100/80 font-bold block">
+            <span className="text-[10px] text-white/80 font-bold block">
               Kas Infak (70%)
             </span>
             <p className="text-sm font-extrabold text-white">
