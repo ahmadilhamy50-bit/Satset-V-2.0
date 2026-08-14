@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/Satset-512.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#065f46" />
+    <meta name="description" content="SATSET - Sistem Aset Sekolah Terpadu" />
+    <title>SATSET - Sistem Aset Sekolah Terpadu</title>
+
+    <style>
+      /* ATURAN CETAK / UNDUH PDF DOKUMEN DINAS RESMI A4 */
+      @media print {
+        /* Sembunyikan seluruh antarmuka aplikasi */
+        body * {
+          visibility: hidden !important;
+        }
+
+        /* Tampilkan HANYA dokumen PDF yang sedang aktif */
+        #printable-official-pdf,
+        #printable-official-pdf *,
+        #printable-official-sarpras-pdf,
+        #printable-official-sarpras-pdf *,
+        #printable-official-inv-pdf,
+        #printable-official-inv-pdf * {
+          visibility: visible !important;
+        }
+
+        /* Atur tata letak area cetak agar presisi di kertas A4 */
+        #printable-official-pdf,
+        #printable-official-sarpras-pdf,
+        #printable-official-inv-pdf {
+          position: absolute !important;
+          left: 0 !important;
+          top: 0 !important;
+          width: 100% !important;
+          margin: 0 !important;
+          padding: 10mm 15mm !important;
+          border: none !important;
+          box-shadow: none !important;
+          background: #ffffff !important;
+          color: #000000 !important;
+        }
+
+        /* Sembunyikan tombol aksi */
+        .print\:hidden {
+          display: none !important;
+        }
+
+        /* Paksa ketajaman warna & garis tabel saat dicetak */
+        * {
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+
+        table {
+          width: 100% !important;
+          border-collapse: collapse !important;
+        }
+
+        th, td {
+          border: 1px solid #333333 !important;
+          color: #000000 !important;
+        }
+
+        @page {
+          size: A4 portrait;
+          margin: 0;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-slate-100 antialiased selection:bg-emerald-500 selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
