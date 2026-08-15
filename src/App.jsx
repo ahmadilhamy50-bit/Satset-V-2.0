@@ -48,80 +48,6 @@ function getPastMonthRange(monthsAgo = 0) {
     endStr: lastDay.toISOString().slice(0, 10),
     label: targetDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
   };
-
-  return (
-    <div className="min-h-screen bg-slate-100 font-sans text-slate-800 flex flex-col items-center justify-start p-0 sm:p-4">
-      <div className="w-full max-w-md bg-slate-50 min-h-screen sm:min-h-[840px] sm:max-h-[920px] sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col relative border border-slate-200">
-        
-        {/* 🚀 HALAMAN PEMBUKA / SPLASH SCREEN */}
-        {showSplash ? (
-          <div className="fixed inset-0 sm:absolute z-50 bg-gradient-to-br from-teal-900 via-emerald-900 to-slate-950 text-white flex flex-col items-center justify-between p-8 text-center animate-fadeIn">
-            
-            {/* Bagian Atas: Spacer */}
-            <div className="w-full pt-4">
-              <span className="text-[10px] font-extrabold uppercase tracking-widest bg-emerald-400/20 text-emerald-300 px-3 py-1 rounded-full border border-emerald-400/30 backdrop-blur-md">
-                {appData?.pengaturan?.namaSekolah || 'SMPN 3 PULAU LAUT TENGAH'}
-              </span>
-            </div>
-
-            {/* Bagian Tengah: Logo, Nama, Kepanjangan & Tagline */}
-            <div className="flex flex-col items-center space-y-4 my-auto">
-              
-              {/* Bingkai Logo Seragam */}
-              <div className="w-24 h-24 bg-white/10 p-2 rounded-3xl border border-white/20 shadow-2xl backdrop-blur-md flex items-center justify-center animate-bounce">
-                <img 
-                  src={SATSET_BRAND.logoSrc || '/Satset-512.png'} 
-                  alt="Logo SATSET" 
-                  className="w-full h-full object-contain"
-                  onError={(e) => {
-                    e.target.style.display = 'none';
-                    if (e.target.nextSibling) {
-                      e.target.nextSibling.style.display = 'block';
-                    }
-                  }}
-                />
-                <span className="text-4xl hidden">🏫</span>
-              </div>
-
-              {/* Teks Identitas Aplikasi */}
-              <div className="space-y-1">
-                <h1 className="text-3xl font-black tracking-tight text-white">{SATSET_BRAND.namaAplikasi}</h1>
-                <p className="text-xs font-bold text-amber-300 tracking-wide uppercase">{SATSET_BRAND.tagline}</p>
-                <p className="text-xs text-emerald-200/90 font-medium max-w-[240px] mx-auto leading-relaxed pt-1">
-                  {SATSET_BRAND.kepanjangan}
-                </p>
-              </div>
-
-            </div>
-
-            {/* Bagian Bawah: Indicator Loading & Versi */}
-            <div className="w-full space-y-3 pb-4">
-              <div className="flex items-center justify-center gap-2">
-                <span className="w-2 h-2 bg-emerald-400 rounded-full animate-ping" />
-                <span className="text-[11px] font-semibold text-teal-200/80">Memuat Aplikasi...</span>
-              </div>
-              <p className="text-[9px] text-slate-400 font-mono">
-                {SATSET_BRAND.versi || 'v2.5 PWA Build 2026'}
-              </p>
-            </div>
-
-          </div>
-        ) : (
-          /* TAMPILAN UTAMA APLIKASI ANDA SETELAH SPLASH SCREEN */
-          <>
-            {/* Top Header */}
-            <header className="...">
-              {/* ... isi header Anda ... */}
-            </header>
-
-            {/* Main Content & Navigasi */}
-            {/* ... */}
-          </>
-        )}
-
-      </div>
-    </div>
-  );
 }
 
 const renderBadgeKondisi = (kondisiRaw) => {
@@ -160,7 +86,6 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
-    // Sembunyikan splash screen otomatis setelah 2.5 detik
     const timer = setTimeout(() => {
       setShowSplash(false);
     }, 2500);
@@ -168,14 +93,11 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
-  // ... state dan logika App.jsx Anda lainnya tetap ...
-  // Read Role awal dari LocalStorage (Default: 'bendahara' atau 'kepala_sekolah')
   const [role, setRole] = useState(() => {
     return localStorage.getItem('satset_user_role') || 'kepala_sekolah';
   });
 
-  // Master PIN Default
-  const [pinConfig, setPinConfig] = useState(() => {
+  const [pinConfig] = useState(() => {
     const savedPin = localStorage.getItem('satset_pin_config');
     return savedPin ? JSON.parse(savedPin) : {
       bendahara: '1234',
@@ -184,19 +106,45 @@ export default function App() {
     };
   });
 
-  // Fungsi Verifikasi & Ganti Peran
+  const [activeTab, setActiveTab] = useState('dashboard'); 
+  const [appData, setAppData] = useState(initialData);
+
+  const [showToast, setShowToast] = useState('');
+
+  const triggerToast = (msg) => {
+    setShowToast(msg);
+    setTimeout(() => setShowToast(''), 3500);
+  };
+
+  // 💡 LOGIKA IZIN AKSES DITEMPATKAN DI DALAM APP() AGAR BISA MEMBACA STATE ROLE & ACTIVETAB
+  const canAccessTab = (tabId, userRole) => {
+    if (userRole === 'admin') return true;
+
+    if (userRole === 'kepala_sekolah' || userRole === 'bendahara' || userRole === 'piket') {
+      if (tabId === 'keuangan' || tabId === 'pengaturan') return false;
+    }
+
+    return true;
+  };
+
+  const handleTabClick = (tabId) => {
+    const isAllowed = canAccessTab(tabId, role);
+    
+    if (isAllowed) {
+      setActiveTab(tabId);
+    } else {
+      const roleNama = role.replace('_', ' ').toUpperCase();
+      triggerToast(`🔒 Akses Dibatasi: Menu ${tabId.toUpperCase()} khusus Administrator. (Mode: ${roleNama})`);
+    }
+  };
+
   const handleSwitchRoleWithPin = (targetRole, inputPin) => {
     const validPin = pinConfig[targetRole];
 
     if (inputPin === validPin) {
       setRole(targetRole);
       localStorage.setItem('satset_user_role', targetRole);
-      
-      // Auto-redirect ke tab yang sesuai
-      if (targetRole === 'kepala_sekolah') setActiveTab('dashboard');
-      else if (targetRole === 'bendahara') setActiveTab('inventaris');
-      else setActiveTab('dashboard');
-
+      setActiveTab('dashboard');
       triggerToast(`✅ Akses Berhasil! Mode diubah ke ${targetRole.replace('_', ' ').toUpperCase()}`);
       return true;
     } else {
@@ -204,24 +152,17 @@ export default function App() {
       return false;
     }
   };
-  const [activeTab, setActiveTab] = useState('dashboard'); 
-  const [appData, setAppData] = useState(initialData);
 
   const lastBackPressTime = useRef(0);
-
-  // Accordion Pengaturan State
   const [openAccordion, setOpenAccordion] = useState(null);
 
-  // Embedded Sub-tab States
   const [keuanganSubTab, setKeuanganSubTab] = useState('transaksi'); 
   const [invSubTab, setInvSubTab] = useState('daftar'); 
   const [sarprasSubTab, setSarprasSubTab] = useState('aktif'); 
 
-  // Dashboard Scan QR & About Modal State
   const [showQuickScanModal, setShowQuickScanModal] = useState(false);
   const [showAboutModal, setShowAboutModal] = useState(false);
 
-  // Keuangan States
   const [keuanganSegment, setKeuanganSegment] = useState('mingguan'); 
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
@@ -235,32 +176,27 @@ export default function App() {
   const [detailFilterKas, setDetailFilterKas] = useState('semua'); 
   const [showOfficialPdfModal, setShowOfficialPdfModal] = useState(false);
 
-  // Sarpras States
   const [sarprasSegment, setSarprasSegment] = useState('bulanan'); 
   const [sarprasViewMode, setSarprasViewMode] = useState('master'); 
   const [selectedSarprasReportCard, setSelectedSarprasReportCard] = useState(null);
   const [showSarprasPdfModal, setShowSarprasPdfModal] = useState(false);
 
-  // Inventaris States
   const [invSegment, setInvSegment] = useState('semesteran'); 
   const [invViewMode, setInvViewMode] = useState('master'); 
   const [selectedInvReportCard, setSelectedInvReportCard] = useState(null);
   const [showInvPdfModal, setShowInvPdfModal] = useState(false);
 
-  // Inventaris Filters & Pagination (10 item per load)
   const [filterLokasi, setFilterLokasi] = useState('semua');
   const [filterKondisi, setFilterKondisi] = useState('semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDetailItem, setSelectedDetailItem] = useState(null);
   const [visibleAssetCount, setVisibleAssetCount] = useState(10);
 
-  // Sarpras Filters
   const [filterWoStatus, setFilterWoStatus] = useState('semua');
   const [showBuatWoModal, setShowBuatWoModal] = useState(false);
   const [selectedWoForStatusCustom, setSelectedWoForStatusCustom] = useState(null);
   const [selectedWoForSelesai, setSelectedWoForSelesai] = useState(null);
 
-  // Theme Preset State
   const [currentThemeKey, setCurrentThemeKey] = useState(() => {
     return localStorage.getItem('satset_theme_preset') || 'emerald';
   });
@@ -280,12 +216,10 @@ export default function App() {
   const [newReqKontak, setNewReqKontak] = useState('');
   const [newKatNama, setNewKatNama] = useState('');
 
-  // Modals & Feedback State
   const [showTransactionModal, setShowTransactionModal] = useState(false);
   const [showTambahAsetModal, setShowTambahAsetModal] = useState(false);
   const [showMutasiModal, setShowMutasiModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(null);
-  const [showToast, setShowToast] = useState('');
   const [showSwitchRoleModal, setShowSwitchRoleModal] = useState(false);
 
   useEffect(() => {
@@ -298,7 +232,6 @@ export default function App() {
     fetchLokasiMaster();
   }, []);
 
-  // Tambahkan di App.jsx jika ingin sinkronisasi Supabase untuk Inventaris
   useEffect(() => {
     async function fetchInventarisData() {
       const { data, error } = await supabase
@@ -324,11 +257,6 @@ export default function App() {
 
     fetchInventarisData();
   }, []);
-
-  const triggerToast = (msg) => {
-    setShowToast(msg);
-    setTimeout(() => setShowToast(''), 3500);
-  };
 
   const isAnyModalOpen = useMemo(() => {
     return showTransactionModal || showTambahAsetModal || showMutasiModal || !!selectedDetailItem || 
@@ -532,16 +460,8 @@ export default function App() {
         }
 
         const noRef = `IN-${timestamp.toString().slice(-6)}`;
-
-        // 💡 FORMAT BARU:
-        // Kategori utama = sumberDana (misal: "Denda Siswa"). 
-        // Trigger Supabase otomatis menambahkan kata "Penerimaan " di depan kata ini.
-        // Jika ada uraian tambahan (misal: "diserahkan oleh ibu nida"), kita gabungkan dengan pemisah " - "
         const sumberNama = trxPayload.sumberDana || 'Penerimaan';
         const uraianClean = (trxPayload.uraian || '').trim();
-
-        // Hasil akhir sebelum dikirim: "Denda Siswa - diserahkan oleh ibu nida"
-        // (Setelah diproses Trigger Supabase menjadi: "Penerimaan Denda Siswa - diserahkan oleh ibu nida")
         const deskripsiFinal = uraianClean 
           ? `${sumberNama} - ${uraianClean}` 
           : sumberNama;
@@ -665,12 +585,9 @@ export default function App() {
     const dateStr = woPayload.tanggal || new Date().toISOString().slice(0, 10);
     const mm = String(new Date(dateStr).getMonth() + 1).padStart(2, '0');
     const yy = String(new Date(dateStr).getFullYear()).slice(-2);
-    
-    // 💡 PENYESUAIAN PENTING: Gunakan 3 digit acak timestamp agar NO TICKET TIDAK BENTROK/DUPLIKAT
     const randomUnique = timestamp.toString().slice(-3);
     const noTicketStr = `WO-SRP/${mm}${yy}/${randomUnique}`;
 
-    // 1. Simpan Sementara ke State Lokal React (Preservasi Struktur Existing)
     const newWO = {
       id: `wo-${timestamp}`,
       noWo: noTicketStr,
@@ -698,9 +615,7 @@ export default function App() {
       setShowBuatWoModal(false);
     }
 
-    // 2. Insert ke Database Supabase
     try {
-      // Pastikan inventaris_id valid berupa UUID / ID Supabase
       const validInventarisId = (woPayload.invId && String(woPayload.invId).length > 20) 
         ? woPayload.invId 
         : null;
@@ -714,7 +629,7 @@ export default function App() {
         foto_before: woPayload.fotoBefore || null
       };
 
-      const { data, error } = await supabase
+      const { error } = await supabase
         .from('pemeliharaan')
         .insert([payloadSupabase])
         .select();
@@ -724,11 +639,6 @@ export default function App() {
         triggerToast && triggerToast(`⚠️ Gagal simpan ke Supabase: ${error.message}`);
       } else {
         triggerToast && triggerToast('✅ Work Order Berhasil Tersimpan di Supabase!');
-        
-        // Refresh/Re-fetch data jika fungsi pemicu tersedia
-        if (typeof fetchSarprasData === 'function') {
-          fetchSarprasData();
-        }
       }
     } catch (err) {
       console.error('❌ Network Error:', err);
@@ -820,7 +730,6 @@ export default function App() {
     return (appData.inventaris || []).filter(item => {
       const matchLokasi = filterLokasi === 'semua' || item.lokasi === filterLokasi;
       
-      // Perbaikan Matching Kondisi Fleksibel
       const itemKondisi = (item.kondisi || '').toLowerCase();
       let matchKondisi = filterKondisi === 'semua';
 
@@ -856,7 +765,6 @@ export default function App() {
     setOpenAccordion(prev => prev === key ? null : key);
   };
 
-  // Kalkulasi Kartu Laporan Keuangan
   const keuanganCards = useMemo(() => {
     const trxs = appData.transaksi || [];
     
@@ -945,7 +853,6 @@ export default function App() {
       }];
     }
 
-    // Per Sektor / Kas Overall
     return [
       {
         id: 'card-s-all',
@@ -972,23 +879,18 @@ export default function App() {
     ];
   }, [appData.inventaris]);
 
-  // Di App.jsx (Menggantikan `sarprasCards` lama)
   const sarprasCards = useMemo(() => {
     const woList = appData.pemeliharaan || [];
 
-    // 1. Tampilan Rekap Semesteran
     if (sarprasSegment === 'semesteran') {
       const now = new Date();
       const currentYear = now.getFullYear();
 
-      // Semester Ganjil: Juli - Desember
       const semGanjilStart = `${currentYear}-07-01`;
       const semGanjilEnd = `${currentYear}-12-31`;
 
-      // Semester Genap: Januari - Juni
       const semGenapStart = `${currentYear}-01-01`;
       const semGenapEnd = `${currentYear}-06-30`;
-      
 
       return [
         {
@@ -1006,7 +908,6 @@ export default function App() {
       ];
     }
     
-    // 2. Tampilan Rekap Bulanan (Default)
     const cards = [];
     for (let i = 0; i < 4; i++) {
       const range = getPastMonthRange(i);
@@ -1038,11 +939,10 @@ export default function App() {
     <div className="min-h-screen bg-slate-100 font-sans text-slate-800 flex flex-col items-center justify-start p-0 sm:p-4">
       <div className="w-full max-w-md bg-slate-50 min-h-screen sm:min-h-[840px] sm:max-h-[920px] sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col relative border border-slate-200">
         
-       {/* Top Header */}
+        {/* Top Header */}
         <header className={`${activeTheme.header} p-3.5 sticky top-0 z-20 shadow-md flex justify-between items-center transition-colors duration-300 print:hidden`}>
           <div className="flex items-center gap-3">
             
-            {/* LOGO IDENTIK DENGAN HALAMAN SETEL */}
             <button 
               onClick={() => setShowAboutModal(true)}
               className="shrink-0 transition-transform active:scale-95"
@@ -1067,7 +967,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* TOMBOL INDIKATOR & TRIGGER POP-UP ROLE */}
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setShowSwitchRoleModal(true)}
@@ -1096,7 +995,8 @@ export default function App() {
         {/* Viewport Main Body */}
         <main className="flex-1 overflow-y-auto pb-28 p-4 space-y-4">
           
-          {activeTab === 'dashboard' && (
+          {/* 1. DASHBOARD */}
+          {activeTab === 'dashboard' && canAccessTab('dashboard', role) && (
             role === 'kepala_sekolah' ? (
               <EksekutifView appData={appData} activeTheme={activeTheme} />
             ) : (
@@ -1111,40 +1011,8 @@ export default function App() {
             )
           )}
 
-          {activeTab === 'keuangan' && (
-            <div className="space-y-3">
-              <KeuanganView
-                appData={appData}
-                setAppData={setAppData}
-                role={role}
-                activeTheme={activeTheme}
-                printOfficialPdf={printOfficialPdf}
-                keuanganSubTab={keuanganSubTab}
-                setKeuanganSubTab={setKeuanganSubTab}
-                keuanganSegment={keuanganSegment}
-                setKeuanganSegment={setKeuanganSegment}
-                keuanganViewMode={keuanganViewMode}
-                setKeuanganViewMode={setKeuanganViewMode}
-                selectedReportCard={selectedReportCard}
-                setSelectedReportCard={setSelectedReportCard}
-                detailFilterKas={detailFilterKas}
-                setDetailFilterKas={setDetailFilterKas}
-                keuanganCards={keuanganCards}
-                currentDetailTransactions={currentDetailTransactions}
-                setShowTransactionModal={setShowTransactionModal}
-                setShowOfficialPdfModal={setShowOfficialPdfModal}
-                handleShareWhatsApp={handleShareWhatsApp}
-                customStartDate={customStartDate}
-                setCustomStartDate={setCustomStartDate}
-                customEndDate={customEndDate}
-                setCustomEndDate={setCustomEndDate}
-                selectedMonthYear={selectedMonthYear}
-                setSelectedMonthYear={setSelectedMonthYear}
-              />
-            </div>
-          )}
-
-          {activeTab === 'inventaris' && (
+          {/* 2. INVENTARIS */}
+          {activeTab === 'inventaris' && canAccessTab('inventaris', role) && (
             <div className="space-y-3">
               <InventarisView
                 appData={appData}
@@ -1185,7 +1053,8 @@ export default function App() {
             </div>
           )}
 
-          {activeTab === 'pemeliharaan' && (
+          {/* 3. SARPRAS / PEMELIHARAAN */}
+          {activeTab === 'pemeliharaan' && canAccessTab('pemeliharaan', role) && (
             <SarprasView
               appData={appData}
               setAppData={setAppData}
@@ -1209,11 +1078,45 @@ export default function App() {
               setShowSarprasPdfModal={setShowSarprasPdfModal}
               handleShareWhatsApp={handleShareWhatsApp}
               printOfficialPdf={printOfficialPdf}
-
             />
           )}
 
-          {activeTab === 'pengaturan' && (
+          {/* 4. KEUANGAN (KHUSUS ADMIN) */}
+          {activeTab === 'keuangan' && canAccessTab('keuangan', role) && (
+            <div className="space-y-3">
+              <KeuanganView
+                appData={appData}
+                setAppData={setAppData}
+                role={role}
+                activeTheme={activeTheme}
+                printOfficialPdf={printOfficialPdf}
+                keuanganSubTab={keuanganSubTab}
+                setKeuanganSubTab={setKeuanganSubTab}
+                keuanganSegment={keuanganSegment}
+                setKeuanganSegment={setKeuanganSegment}
+                keuanganViewMode={keuanganViewMode}
+                setKeuanganViewMode={setKeuanganViewMode}
+                selectedReportCard={selectedReportCard}
+                setSelectedReportCard={setSelectedReportCard}
+                detailFilterKas={detailFilterKas}
+                setDetailFilterKas={setDetailFilterKas}
+                keuanganCards={keuanganCards}
+                currentDetailTransactions={currentDetailTransactions}
+                setShowTransactionModal={setShowTransactionModal}
+                setShowOfficialPdfModal={setShowOfficialPdfModal}
+                handleShareWhatsApp={handleShareWhatsApp}
+                customStartDate={customStartDate}
+                setCustomStartDate={setCustomStartDate}
+                customEndDate={customEndDate}
+                setCustomEndDate={setCustomEndDate}
+                selectedMonthYear={selectedMonthYear}
+                setSelectedMonthYear={setSelectedMonthYear}
+              />
+            </div>
+          )}
+
+          {/* 5. SETEL / PENGATURAN (KHUSUS ADMIN) */}
+          {activeTab === 'pengaturan' && canAccessTab('pengaturan', role) && (
             <SetelView
               appData={appData}
               setAppData={setAppData}
@@ -1243,71 +1146,42 @@ export default function App() {
 
         </main>
 
-        {/* 💡 LANGKAH 4: BOTTOM NAVIGATION DENGAN FILTER PERAN */}
+        {/* 💡 BOTTOM NAVIGATION DENGAN DISABLED-STATE PERMISSION UI */}
         <nav className="bg-white border-t border-slate-200 py-2.5 px-3 fixed sm:absolute bottom-0 left-0 right-0 z-30 flex justify-around items-center print:hidden">
-          
-          {/* 1. DASHBOARD / EKSEKUTIF (Hanya untuk Admin & Kepala Sekolah) */}
-          {(role === 'admin' || role === 'kepala_sekolah') && (
-            <button 
-              onClick={() => setActiveTab('dashboard')} 
-              className={`flex flex-col items-center gap-1 p-1 rounded-xl text-[10px] font-bold transition-colors ${
-                activeTab === 'dashboard' ? activeTheme.navActive : 'text-slate-400'
-              }`}
-            >
-              <Icons.Home size={20} />
-              <span>{role === 'kepala_sekolah' ? 'Eksekutif' : 'Beranda'}</span>
-            </button>
-          )}
+          {[
+            { id: 'dashboard', label: role === 'kepala_sekolah' ? 'Eksekutif' : 'Beranda', icon: Icons.Home },
+            { id: 'inventaris', label: 'Inventaris', icon: Icons.Box },
+            { id: 'pemeliharaan', label: 'Sarpras', icon: Icons.Wrench },
+            { id: 'keuangan', label: 'Keuangan', icon: Icons.Wallet },
+            { id: 'pengaturan', label: 'Setel', icon: Icons.Settings },
+          ].map((item) => {
+            const isAllowed = canAccessTab(item.id, role);
+            const isActive = activeTab === item.id;
+            const Icon = item.icon;
 
-          {/* 2. INVENTARIS (Hanya untuk Admin & Bendahara) */}
-          {(role === 'admin' || role === 'bendahara') && (
-            <button 
-              onClick={() => setActiveTab('inventaris')} 
-              className={`flex flex-col items-center gap-1 p-1 rounded-xl text-[10px] font-bold transition-colors ${
-                activeTab === 'inventaris' ? activeTheme.navActive : 'text-slate-400'
-              }`}
-            >
-              <Icons.Box size={20} />
-              <span>Inventaris</span>
-            </button>
-          )}
+            return (
+              <button 
+                key={item.id}
+                onClick={() => handleTabClick(item.id)} 
+                className={`relative flex flex-col items-center gap-1 p-1 rounded-xl text-[10px] font-bold transition-all ${
+                  !isAllowed
+                    ? 'opacity-40 grayscale cursor-not-allowed'
+                    : isActive 
+                      ? `${activeTheme.navActive} scale-105` 
+                      : 'text-slate-400 hover:text-slate-600'
+                }`}
+              >
+                <Icon size={20} />
+                <span>{item.label}</span>
 
-          {/* 3. KEUANGAN (Khusus Admin Sarpras Utama) */}
-          {role === 'admin' && (
-            <button 
-              onClick={() => setActiveTab('keuangan')} 
-              className={`flex flex-col items-center gap-1 p-1 rounded-xl text-[10px] font-bold transition-colors ${
-                activeTab === 'keuangan' ? activeTheme.navActive : 'text-slate-400'
-              }`}
-            >
-              <Icons.Wallet size={20} />
-              <span>Keuangan</span>
-            </button>
-          )}
-
-          {/* 4. SARPRAS / WO (Khusus Admin Sarpras Utama) */}
-          {role === 'admin' && (
-            <button 
-              onClick={() => setActiveTab('pemeliharaan')} 
-              className={`flex flex-col items-center gap-1 p-1 rounded-xl text-[10px] font-bold transition-colors ${
-                activeTab === 'pemeliharaan' ? activeTheme.navActive : 'text-slate-400'
-              }`}
-            >
-              <Icons.Wrench size={20} />
-              <span>Sarpras</span>
-            </button>
-          )}
-
-          {/* 5. SETEL TEMA (Aktif untuk SEMUA PERAN: Admin, Bendahara, Kepsek) */}
-          <button 
-            onClick={() => setActiveTab('pengaturan')} 
-            className={`flex flex-col items-center gap-1 p-1 rounded-xl text-[10px] font-bold transition-colors ${
-              activeTab === 'pengaturan' ? activeTheme.navActive : 'text-slate-400'
-            }`}
-          >
-            <Icons.Settings size={20} />
-            <span>Setel</span>
-          </button>
+                {!isAllowed && (
+                  <span className="absolute -top-1 -right-1 bg-slate-100 border border-slate-300 rounded-full w-3.5 h-3.5 flex items-center justify-center text-[8px] shadow-2xs">
+                    🔒
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
         {/* MODAL UNIFIED TRANSACTION */}
@@ -1849,7 +1723,7 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
   );
 }
 
-// Sub-komponen Modal Detail & Label QR Aset dengan Edit Kondisi & Hapus Aset
+// Sub-komponen Modal Detail & Label QR Aset
 function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, triggerToast }) {
   if (!item) return null;
 
@@ -1862,7 +1736,6 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(item.kodeQr || item.kode_barang)}`;
   const namaSekolah = appData?.pengaturan?.namaSekolah || 'SMP NEGERI 3 PULAU LAUT TENGAH';
 
-  // Handler Update Kondisi Aset ke Supabase
   const handleUpdateAset = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -1871,13 +1744,11 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
       const selectedLok = (appData.lokasiList || []).find(l => l.id === lokasiId);
       const namaLokasiBaru = selectedLok?.nama_lokasi || item.lokasi;
 
-      // Map kondisi ke format tampilan & database
       let kondisiDb = 'Baik';
       if (kondisi === 'rusak' || kondisi === 'rusak berat') kondisiDb = 'Rusak Berat';
       else if (kondisi === 'perbaikan' || kondisi === 'rusak ringan') kondisiDb = 'Rusak Ringan';
       else if (kondisi === 'dihapuskan') kondisiDb = 'Dihapuskan';
 
-      // 1. Update DB Supabase
       const { error } = await supabase
         .from('inventaris')
         .update({
@@ -1888,7 +1759,6 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
 
       if (error) throw error;
 
-      // 2. Update State Lokal React
       setAppData(prev => ({
         ...prev,
         inventaris: (prev.inventaris || []).map(inv => 
@@ -1911,7 +1781,6 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
     }
   };
 
-  // Handler Penghapusan Aset (Soft Delete / Hapus Resmi)
   const handleHapusAsetResmi = async () => {
     if (!window.confirm(`Apakah Anda yakin ingin mengusulkan penghapusan aset "${item.nama}"? Aset akan ditandai sebagai 'DIHAPUSKAN'.`)) return;
 
@@ -2056,7 +1925,6 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
         </div>
 
         {!isEditing ? (
-          /* VIEW MODE: TAMPILAN DETAIL ASET */
           <div className="space-y-3 text-xs">
             <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex flex-col items-center justify-center space-y-2 text-center">
               <div className="bg-white p-2 rounded-xl shadow-sm border border-slate-200">
@@ -2087,15 +1955,14 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
                     : item.kondisi?.toLowerCase().includes('dihapus') 
                     ? 'text-slate-500 line-through' 
                     : item.kondisi?.toLowerCase().includes('ringan') || item.kondisi?.toLowerCase().includes('perbaikan')
-                    ? 'text-amber-600 font-extrabold' // 🟡 Warna Kuning/Amber untuk Rusak Ringan
-                    : 'text-rose-600 font-extrabold'  // 🔴 Warna Merah untuk Rusak Berat
+                    ? 'text-amber-600 font-extrabold' 
+                    : 'text-rose-600 font-extrabold'  
                 }`}>
                   {item.kondisi}
                 </span>
               </div>
             </div>
 
-            {/* Tombol Aksi Lengkap */}
             <div className="space-y-2 pt-1">
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -2134,7 +2001,6 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
             </div>
           </div>
         ) : (
-          /* EDIT MODE: FORM UBAH KONDISI & LOKASI */
           <form onSubmit={handleUpdateAset} className="space-y-3 text-xs">
             <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-2xl text-[11px] text-amber-900 font-medium">
               Updating untuk: <strong>{item.nama}</strong> ({item.kodeQr})
@@ -2202,63 +2068,118 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
   );
 }
 
-// Sub-komponen Modal Quick Scan Scanner
+// Sub-komponen Modal Pemindai QR dengan Kamera HP Asli
 function ModalQuickScan({ onClose, inventarisList, onSelectAsset, triggerToast }) {
   const [inputCode, setInputCode] = useState('');
+  const [cameraError, setCameraError] = useState(null);
+  const scannerRef = useRef(null);
 
-  const handleSearch = (e) => {
-    e.preventDefault();
-    if (!inputCode.trim()) return;
+  useEffect(() => {
+    // Import pustaka html5-qrcode secara dinamis
+    import('html5-qrcode').then(({ Html5QrcodeScanner }) => {
+      const scanner = new Html5QrcodeScanner(
+        "reader",
+        { 
+          fps: 10, 
+          qrbox: { width: 220, height: 220 },
+          aspectRatio: 1.0,
+          showTorchButtonIfSupported: true
+        },
+        /* verbose= */ false
+      );
+
+      scannerRef.current = scanner;
+
+      const onScanSuccess = (decodedText) => {
+        // Hentikan scanner setelah berhasil membaca QR
+        scanner.clear().then(() => {
+          handleProcessCode(decodedText);
+        }).catch(() => {
+          handleProcessCode(decodedText);
+        });
+      };
+
+      const onScanFailure = (error) => {
+        // Abaikan kegagalan frame biasa saat mencari QR
+      };
+
+      scanner.render(onScanSuccess, onScanFailure);
+    }).catch(err => {
+      console.error("Gagal memuat html5-qrcode:", err);
+      setCameraError("Gagal memuat modul kamera.");
+    });
+
+    // Cleanup saat modal ditutup
+    return () => {
+      if (scannerRef.current) {
+        scannerRef.current.clear().catch(err => console.error("Error clearing scanner", err));
+      }
+    };
+  }, []);
+
+  // Pemroses Hasil Scan Kode / Input Manual
+  const handleProcessCode = (code) => {
+    if (!code.trim()) return;
 
     const matched = inventarisList.find(
-      i => i.kodeQr.toLowerCase() === inputCode.trim().toLowerCase() ||
-           i.nama.toLowerCase().includes(inputCode.trim().toLowerCase())
+      i => (i.kodeQr && i.kodeQr.toLowerCase() === code.trim().toLowerCase()) ||
+           (i.kode_barang && i.kode_barang.toLowerCase() === code.trim().toLowerCase()) ||
+           i.nama.toLowerCase().includes(code.trim().toLowerCase())
     );
 
     if (matched) {
       onSelectAsset(matched);
       triggerToast(`🔎 Aset Ditemukan: ${matched.nama}`);
     } else {
-      triggerToast('❌ Kode QR / Nama Aset tidak ditemukan di database.');
+      triggerToast(`❌ Kode (${code}) tidak ditemukan di database.`);
     }
+  };
+
+  const handleManualSearch = (e) => {
+    e.preventDefault();
+    handleProcessCode(inputCode);
   };
 
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto">
         <div className="flex justify-between items-center border-b pb-2">
-          <h3 className="font-extrabold text-base text-slate-800">Pemindai QR Aset</h3>
-          <button onClick={onClose} className="text-slate-400 font-bold text-sm">✕</button>
+          <h3 className="font-extrabold text-base text-slate-800">📷 Pemindai QR Kamera</h3>
+          <button onClick={onClose} className="text-slate-400 font-bold text-sm hover:text-slate-700">✕</button>
         </div>
 
         <div className="space-y-4 text-xs">
-          <div className="bg-slate-900 rounded-2xl p-6 text-center text-white space-y-3 relative overflow-hidden">
-            <div className="w-32 h-32 mx-auto border-2 border-dashed border-emerald-400 rounded-2xl flex flex-col items-center justify-center relative animate-pulse">
-              <span className="text-3xl">📷</span>
-              <span className="text-[9px] text-emerald-300 font-mono mt-1">Arahkan Kamera</span>
-            </div>
-            <p className="text-[10px] text-slate-400">Tempelkan atau ketikkan kode unik aset untuk simulasi pemindaian cepat:</p>
+          {/* AREA RENDER KAMERA HP */}
+          <div className="bg-slate-900 rounded-2xl p-2 text-center text-white overflow-hidden min-h-[260px] flex flex-col justify-center relative">
+            <div id="reader" className="w-full text-slate-800"></div>
+            {cameraError && (
+              <p className="text-rose-400 text-xs p-2">{cameraError}</p>
+            )}
           </div>
 
-          <form onSubmit={handleSearch} className="space-y-2">
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Kode QR / ID Barang</label>
+          {/* ALTERNATIF INPUT MANUAL (JIKA KAMERA TERTUTUP/TIDAK DIIZINKAN) */}
+          <form onSubmit={handleManualSearch} className="space-y-2 pt-2 border-t">
+            <label className="text-[10px] font-bold text-slate-500 uppercase block text-center">
+              Atau Input Kode Teks Manual
+            </label>
+            <div className="flex gap-2">
+              {/* 💡 PERBAIKAN DI SINI: tambahkan autoComplete="off" & ubah type ke "search" */}
               <input
-                type="text"
-                placeholder="Masukkan Kode QR (Contoh: AST-123456)"
+                type="search"
+                autoComplete="off"
+                name="search_qr_code"
+                placeholder="Contoh: AST-123456"
                 value={inputCode}
                 onChange={(e) => setInputCode(e.target.value)}
-                className="w-full p-3 bg-slate-50 border rounded-xl font-mono text-xs font-bold text-slate-800 text-center"
-                autoFocus
+                className="flex-1 p-2.5 bg-slate-50 border rounded-xl font-mono text-xs font-bold text-slate-800 text-center"
               />
+              <button
+                type="submit"
+                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl shadow"
+              >
+                Cari
+              </button>
             </div>
-
-            <button
-              type="submit"
-              className="w-full py-3 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl shadow"
-            >
-              Cari & Buka Aset
-            </button>
           </form>
         </div>
       </div>
@@ -2271,8 +2192,6 @@ function AboutModal({ onClose }) {
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
       <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl my-auto border border-slate-100 text-slate-800 relative">
-        
-        {/* Tombol Tutup X */}
         <button 
           onClick={onClose}
           className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold flex items-center justify-center text-sm transition-colors"
@@ -2280,7 +2199,6 @@ function AboutModal({ onClose }) {
           ✕
         </button>
 
-        {/* Header Modal */}
         <div className="text-center space-y-2 pt-2">
           <div className="w-16 h-16 bg-emerald-800 p-2 rounded-2xl mx-auto shadow-md flex items-center justify-center">
             <img 
@@ -2295,7 +2213,6 @@ function AboutModal({ onClose }) {
           </div>
         </div>
 
-        {/* Deskripsi */}
         <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-2 text-xs leading-relaxed text-slate-600">
           <p className="font-semibold text-slate-800 text-[11px] uppercase tracking-wider">
             {SATSET_BRAND.kepanjangan}
@@ -2305,7 +2222,6 @@ function AboutModal({ onClose }) {
           </p>
         </div>
 
-        {/* Versi & Footer */}
         <div className="border-t pt-3 flex justify-between items-center text-[10px] text-slate-400 font-mono">
           <span>Pengembalian & Sarpras</span>
           <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
@@ -2313,14 +2229,12 @@ function AboutModal({ onClose }) {
           </span>
         </div>
 
-        {/* Tombol Tutup */}
         <button
           onClick={onClose}
           className="w-full py-3 bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs rounded-xl shadow transition-all active:scale-95"
         >
           Tutup Informasi
         </button>
-
       </div>
     </div>
   );
@@ -2339,7 +2253,6 @@ function ModalBuatWO({ onClose, onSave, inventarisList = [], requesterList = [],
   const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10));
   const [deskripsi, setDeskripsi] = useState('');
   
-  // State Foto Before Opsional
   const [fotoBefore, setFotoBefore] = useState(null);
   const [isCompressing, setIsCompressing] = useState(false);
 
@@ -2381,7 +2294,7 @@ function ModalBuatWO({ onClose, onSave, inventarisList = [], requesterList = [],
       isMandiri,
       tanggal,
       deskripsi,
-      fotoBefore // Mengirim data foto before (bisa null jika tidak diupload)
+      fotoBefore
     });
   };
 
@@ -2498,7 +2411,6 @@ function ModalBuatWO({ onClose, onSave, inventarisList = [], requesterList = [],
             ></textarea>
           </div>
 
-          {/* Kolom Foto Before (Opsional) */}
           <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
             <label className="text-[10px] font-bold text-slate-500 uppercase block">
               📷 Foto Kondisi Kerusakan (Opsional)
@@ -2541,7 +2453,6 @@ function ModalSelesaiWO({ wo, onClose, onSave, activeTheme, triggerToast }) {
   const [catatan, setCatatan] = useState('');
   const [tglSelesai, setTglSelesai] = useState(new Date().toISOString().slice(0, 10));
 
-  // State Foto After Opsional
   const [fotoAfter, setFotoAfter] = useState(null);
   const [isCompressing, setIsCompressing] = useState(false);
 
@@ -2568,7 +2479,7 @@ function ModalSelesaiWO({ wo, onClose, onSave, activeTheme, triggerToast }) {
       biaya: biaya.replace(/[^0-9]/g, ''),
       catatan,
       tglSelesai,
-      fotoAfter // Mengirim data foto after (bisa null)
+      fotoAfter
     });
   };
 
@@ -2623,7 +2534,6 @@ function ModalSelesaiWO({ wo, onClose, onSave, activeTheme, triggerToast }) {
             ></textarea>
           </div>
 
-          {/* Kolom Foto After (Opsional) */}
           <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
             <label className="text-[10px] font-bold text-slate-500 uppercase block">
               📸 Foto Hasil Perbaikan (Opsional)
@@ -2681,20 +2591,6 @@ function ModalUpdateStatusWO({ wo, statusTarget, onClose, onSave, activeTheme, t
       tglUpdate,
       alasan
     });
-  };
-
-  // Di dalam ModalBuatWO / ModalSelesaiWO:
-  const handleFileChange = async (e, setFotoState) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    try {
-      const compressedResult = await compressImage(file, 800, 0.7);
-      setFotoState(compressedResult); // Simpan hasil Base64 terkompresi
-      triggerToast('📷 Foto berhasil dikompresi!');
-    } catch (err) {
-      triggerToast('❌ Gagal memproses gambar.');
-    }
   };
 
   return (
@@ -2763,7 +2659,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
   const isInventaris = tipeLaporan === 'inventaris';
   const isPenghapusan = tipeLaporan === 'penghapusan';
 
-  // --- KALKULASI KEUANGAN ---
   let saldoAwalOps = reportCard?.saldoAwalOps || 0;
   let totalMasukOps = (reportCard?.trxListOps || [])
     .filter(t => t.tipe === 'penerimaan')
@@ -2784,13 +2679,10 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
 
   let totalSaldoGabungan = saldoAkhirOps + saldoAkhirInfak;
 
-  // --- KALKULASI SARPRAS ---
   let totalBiayaSarpras = (reportCard?.woList || []).reduce((s, w) => s + (w.biaya || 0), 0);
 
-  // --- KALKULASI INVENTARIS ---
   let totalAset = (reportCard?.itemList || []).length;
 
-  // Membaca hargaPerolehan, harga_perolehan (Supabase), atau harga (Lokal)
   let totalValuasiAset = (reportCard?.itemList || []).reduce(
     (s, i) => s + Number(i.hargaPerolehan || i.harga_perolehan || i.harga || 0), 0
   );
@@ -2812,7 +2704,7 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
         <style>
           @page {
             size: A4 portrait;
-            margin: 15mm 25mm 15mm 25mm; /* Margin Kiri & Kanan 2,5 cm */
+            margin: 15mm 25mm 15mm 25mm;
           }
           * {
             box-sizing: border-box;
@@ -2828,7 +2720,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
             line-height: 1.3;
           }
           
-          /* KOP SURAT */
           .kop-container {
             text-align: center;
             border-bottom: 3px double #0f172a;
@@ -2857,7 +2748,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
             color: #475569;
           }
           
-          /* JUDUL LAPORAN */
           .judul-container {
             text-align: center;
             margin-bottom: 14px;
@@ -2877,7 +2767,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
             color: #475569;
           }
 
-          /* RINGKASAN EKSEKUTIF INVENTARIS */
           .summary-box {
             background-color: #f8fafc;
             border: 1px solid #cbd5e1;
@@ -2892,7 +2781,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
             margin-top: 4px;
           }
           
-          /* HEADER SEKSI KAS */
           .sec-head-ops {
             background-color: #eff6ff;
             border: 1px solid #bfdbfe;
@@ -2916,7 +2804,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
             border-radius: 6px;
           }
           
-          /* TABEL */
           table {
             width: 100%;
             border-collapse: collapse;
@@ -2937,7 +2824,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
           .text-right { text-align: right; }
           .font-mono { font-family: monospace; font-weight: 700; }
           
-          /* KOTAK SUB-TOTAL & GRAND TOTAL */
           .subtotal-box-ops {
             background-color: #f8fafc;
             border: 1px solid #e2e8f0;
@@ -2971,7 +2857,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
             border-radius: 8px;
           }
           
-          /* TANDA TANGAN */
           .ttd-container {
             margin-top: 24px;
             display: flex;
@@ -2999,28 +2884,24 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
         </style>
       </head>
       <body>
-        <!-- KOP SURAT -->
         <div class="kop-container">
           <h1>DINAS PENDIDIKAN KABUPATEN KOTABARU</h1>
           <h2>SMP NEGERI 3 PULAU LAUT TENGAH</h2>
           <p>Jl. Raya Tanjung Serdang KM. 19,5 Desa Pantai Baru Kec. Pulaulaut Tengah Kab. Kotabaru</p>
         </div>
 
-        <!-- JUDUL LAPORAN -->
         <div class="judul-container">
           <h3>${titleMap[tipeLaporan]}</h3>
           <p>${reportCard?.title || ''} — (${reportCard?.subtitle || ''})</p>
         </div>
 
         ${isPenghapusan ? `
-          <!-- NARASI BERITA ACARA -->
           <div style="font-size: 8pt; margin-bottom: 12px; text-align: justify; line-height: 1.4;">
             Pada hari ini, <strong>${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</strong>, 
             berdasarkan hasil pemeriksaan dan verifikasi fisik inventaris sekolah, kami yang bertanda tangan di bawah ini menyatakan bahwa barang/aset terlampir dalam kondisi 
             <strong>RUSAK BERAT / TIDAK EKONOMIS UNTUK DIPERBAIKI</strong> dan telah disetujui untuk diusulkan <strong>DIHAPUSKAN / DIMUSNAHKAN</strong> dari daftar inventaris aktif sekolah.
           </div>
 
-          <!-- TABEL ASET YANG DIHAPUSKAN -->
           <table>
             <thead>
               <tr>
@@ -3054,7 +2935,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
         ` : ''}
 
         ${isKeuangan ? `
-          <!-- 1. KAS OPERASIONAL -->
           <div class="sec-head-ops">
             <span>BAGIAN 1: RINCIAN KAS OPERASIONAL</span>
             <span>Saldo Awal Periode: Rp ${saldoAwalOps.toLocaleString('id-ID')}</span>
@@ -3094,7 +2974,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
 
           <div style="height: 18px;"></div>
 
-          <!-- 2. KAS INFAK -->
           <div class="sec-head-infak">
             <span>BAGIAN 2: RINCIAN KAS INFAK</span>
             <span>Saldo Awal Periode: Rp ${saldoAwalInfak.toLocaleString('id-ID')}</span>
@@ -3134,7 +3013,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
 
           <div style="height: 14px;"></div>
 
-          <!-- TOTAL GABUNGAN -->
           <div class="grand-total-box">
             <span>TOTAL SALDO AKHIR GABUNGAN (OPS + INFAK):</span>
             <span style="color:#34d399;">Rp ${totalSaldoGabungan.toLocaleString('id-ID')}</span>
@@ -3142,7 +3020,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
         ` : ''}
 
         ${isSarpras ? `
-          <!-- TABEL SARPRAS LENGKAP NARASI -->
           <table>
             <thead>
               <tr>
@@ -3188,7 +3065,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
         ` : ''}
 
         ${isInventaris ? `
-          <!-- RINGKASAN ASET -->
           <div class="summary-box">
             <strong style="text-transform:uppercase; color:#0f172a;">RINGKASAN EKSEKUTIF ASET:</strong>
             <div class="summary-grid">
@@ -3201,7 +3077,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
 
           <div style="height: 12px;"></div>
 
-          <!-- TABEL INVENTARIS -->
           <table>
             <thead>
               <tr>
@@ -3215,7 +3090,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
             </thead>
             <tbody>
               ${(reportCard?.itemList || []).length > 0 ? (reportCard.itemList).map((item, i) => {
-                // Ambil nominal dari variasi properti yang ada
                 const nilaiHarga = Number(item.hargaPerolehan || item.harga_perolehan || item.harga || 0);
 
                 return `
@@ -3233,7 +3107,6 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
           </table>
         ` : ''}
 
-        <!-- TANDA TANGAN -->
         <div class="ttd-container">
           <div class="ttd-box">
             <p>Mengetahui,<br/><strong>Kepala Sekolah</strong></p>
@@ -3263,113 +3136,113 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
 };
 
 // Sub-Komponen Modal Pop-Up Ganti Peran Modern
-  function ModalSwitchRoleWithPin({ onClose, onSwitchRole, currentRole, activeTheme }) {
-    const [selectedTargetRole, setSelectedTargetRole] = useState('kepala_sekolah');
-    const [pinInput, setPinInput] = useState('');
+function ModalSwitchRoleWithPin({ onClose, onSwitchRole, currentRole, activeTheme }) {
+  const [selectedTargetRole, setSelectedTargetRole] = useState('kepala_sekolah');
+  const [pinInput, setPinInput] = useState('');
 
-    const handleSubmit = (e) => {
-      e.preventDefault();
-      if (!pinInput) return;
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!pinInput) return;
 
-      const isSuccess = onSwitchRole(selectedTargetRole, pinInput);
-      if (isSuccess) {
-        onClose();
-      } else {
-        setPinInput(''); // Reset PIN jika salah
-      }
-    };
+    const isSuccess = onSwitchRole(selectedTargetRole, pinInput);
+    if (isSuccess) {
+      onClose();
+    } else {
+      setPinInput('');
+    }
+  };
 
-    return (
-      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
-        <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto border border-slate-100">
-          <div className="flex justify-between items-center border-b pb-2">
-            <div>
-              <h3 className="font-extrabold text-base text-slate-800">🔒 Akses Hak Peran</h3>
-              <p className="text-[10px] text-slate-500">
-                Peran Aktif: <strong className="uppercase text-emerald-700">{currentRole.replace('_', ' ')}</strong>
-              </p>
-            </div>
-            <button onClick={onClose} className="text-slate-400 font-bold text-sm hover:text-slate-700">✕</button>
+  return (
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+      <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto border border-slate-100">
+        <div className="flex justify-between items-center border-b pb-2">
+          <div>
+            <h3 className="font-extrabold text-base text-slate-800">🔒 Akses Hak Peran</h3>
+            <p className="text-[10px] text-slate-500">
+              Peran Aktif: <strong className="uppercase text-emerald-700">{currentRole.replace('_', ' ')}</strong>
+            </p>
           </div>
+          <button onClick={onClose} className="text-slate-400 font-bold text-sm hover:text-slate-700">✕</button>
+        </div>
 
-          <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1.5">
-                1. Pilih Peran Target
-              </label>
-              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setSelectedTargetRole('bendahara')}
-                  className={`py-2 px-1 rounded-xl border text-center transition-all ${
-                    selectedTargetRole === 'bendahara'
-                      ? 'bg-blue-50 border-blue-500 text-blue-900 font-extrabold shadow-xs'
-                      : 'bg-slate-50 border-slate-200 text-slate-600'
-                  }`}
-                >
-                  💼 Bendahara
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedTargetRole('kepala_sekolah')}
-                  className={`py-2 px-1 rounded-xl border text-center transition-all ${
-                    selectedTargetRole === 'kepala_sekolah'
-                      ? 'bg-amber-50 border-amber-500 text-amber-900 font-extrabold shadow-xs'
-                      : 'bg-slate-50 border-slate-200 text-slate-600'
-                  }`}
-                >
-                  👑 Kepsek
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedTargetRole('admin')}
-                  className={`py-2 px-1 rounded-xl border text-center transition-all ${
-                    selectedTargetRole === 'admin'
-                      ? 'bg-slate-900 border-slate-900 text-white font-extrabold shadow-xs'
-                      : 'bg-slate-50 border-slate-200 text-slate-600'
-                  }`}
-                >
-                  ⚡ Admin
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
-                2. Masukkan PIN Akses ({selectedTargetRole.replace('_', ' ').toUpperCase()})
-              </label>
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="Masukkan PIN Akses..."
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-                required
-                autoFocus
-                className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-mono text-center text-lg font-black tracking-widest text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 pt-1">
+        <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+          <div>
+            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1.5">
+              1. Pilih Peran Target
+            </label>
+            <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
               <button
                 type="button"
-                onClick={onClose}
-                className="py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded-xl"
+                onClick={() => setSelectedTargetRole('bendahara')}
+                className={`py-2 px-1 rounded-xl border text-center transition-all ${
+                  selectedTargetRole === 'bendahara'
+                    ? 'bg-blue-50 border-blue-500 text-blue-900 font-extrabold shadow-xs'
+                    : 'bg-slate-50 border-slate-200 text-slate-600'
+                }`}
               >
-                Batal
+                💼 Bendahara
               </button>
+
               <button
-                type="submit"
-                className={`py-2.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow`}
+                type="button"
+                onClick={() => setSelectedTargetRole('kepala_sekolah')}
+                className={`py-2 px-1 rounded-xl border text-center transition-all ${
+                  selectedTargetRole === 'kepala_sekolah'
+                    ? 'bg-amber-50 border-amber-500 text-amber-900 font-extrabold shadow-xs'
+                    : 'bg-slate-50 border-slate-200 text-slate-600'
+                }`}
               >
-                Verifikasi & Masuk
+                👑 Kepsek
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedTargetRole('admin')}
+                className={`py-2 px-1 rounded-xl border text-center transition-all ${
+                  selectedTargetRole === 'admin'
+                    ? 'bg-slate-900 border-slate-900 text-white font-extrabold shadow-xs'
+                    : 'bg-slate-50 border-slate-200 text-slate-600'
+                }`}
+              >
+                ⚡ Admin
               </button>
             </div>
-          </form>
-        </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
+              2. Masukkan PIN Akses ({selectedTargetRole.replace('_', ' ').toUpperCase()})
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="Masukkan PIN Akses..."
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              required
+              autoFocus
+              className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-mono text-center text-lg font-black tracking-widest text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded-xl"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              className={`py-2.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow`}
+            >
+              Verifikasi & Masuk
+            </button>
+          </div>
+        </form>
       </div>
-    );
-  }
+    </div>
+  );
+}
