@@ -228,7 +228,19 @@ export default function App() {
   const [showMutasiModal, setShowMutasiModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(null);
   const [showSwitchRoleModal, setShowSwitchRoleModal] = useState(false);
-
+  const [kasList, setKasList] = useState([]);
+  
+  // Synchronize / Fetch data Kas dari Supabase saat load & tiap transaksi baru
+  useEffect(() => {
+    async function fetchKasData() {
+      const { data, error } = await supabase.from('kas').select('*');
+      if (!error && data) {
+        setKasList(data);
+      }
+    }
+    fetchKasData();
+  }, [appData.transaksi]); // Otomatis refresh jika ada transaksi baru
+  
   useEffect(() => {
     async function fetchLokasiMaster() {
       const { data } = await supabase.from('lokasi').select('*');
@@ -1032,6 +1044,7 @@ export default function App() {
             ) : (
               <BerandaView
                 appData={appData}
+                kasList={kasList}
                 counts={counts}
                 activeTheme={activeTheme}
                 setShowAboutModal={setShowAboutModal}

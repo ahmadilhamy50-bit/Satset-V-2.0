@@ -3,29 +3,34 @@ import { Icons, SATSET_BRAND } from '../../lib/initialData';
 
 export default function BerandaView({
   appData,
+  kasList = [], // 💡 AMBIL PROP KASLIST DARI SUPABASE
   counts,
   activeTheme,
   setShowAboutModal,
   setShowQuickScanModal,
   setActiveTab
 }) {
+  // 💡 Cari saldo dari tabel kas Supabase berdasarkan kode_kas
+  const saldoOps = kasList.find(k => k.kode_kas === 'KAS-OPS' || k.nama_kas === 'Kas Operasional')?.saldo 
+    ?? appData?.kas?.operasional 
+    ?? 0;
+
+  const saldoInfak = kasList.find(k => k.kode_kas === 'KAS-INFAK' || k.nama_kas === 'Kas Infak')?.saldo 
+    ?? appData?.kas?.infak 
+    ?? 0;
+
   return (
     <div className="space-y-4">
-      {/* KARTU UTAMA RINGKASAN OPERASIONAL (DINAMIS TEMA - TYPOGRAPHY EXISTING DIMAINTAIN) */}
+      {/* KARTU UTAMA RINGKASAN OPERASIONAL */}
       <div className={`${activeTheme?.card || 'bg-gradient-to-r from-teal-800 via-emerald-800 to-slate-900'} text-white p-3.5 rounded-3xl shadow-lg border border-white/15 space-y-2 relative overflow-hidden transition-all duration-300`}>
         
-        {/* Efek Glow Dekoratif */}
         <div className="absolute -right-6 -bottom-6 w-28 h-28 bg-white/10 rounded-full blur-2xl pointer-events-none" />
 
-        {/* Header Atas Kartu */}
         <div className="flex justify-between items-center relative z-10">
-          
-          {/* 💡 NAMA SEKOLAH (MEMPERTAHANKAN BADGE & EMOJI MAHKOTA) */}
           <span className="text-[10px] font-extrabold uppercase tracking-wider bg-white/20 text-white px-3 py-1 rounded-full border border-white/30 shadow-sm backdrop-blur-md">
             👑 {appData?.pengaturan?.namaSekolah || 'SMPN 3 PULAU LAUT TENGAH'}
           </span>
 
-          {/* Tombol Info SATSET */}
           <button
             onClick={() => setShowAboutModal(true)}
             className="flex items-center gap-1 bg-w/10 hover:bg-white/20 text-white px-2.5 py-0.5 rounded-full text-[10px] font-bold border border-white/20 transition-all active:scale-95 backdrop-blur-sm"
@@ -35,14 +40,13 @@ export default function BerandaView({
           </button>
         </div>
 
-        {/* Judul Utama Kartu (Mempertahankan text-xl font-extrabold milik Anda) */}
         <div className="pt-0.5 relative z-10">
           <h2 className="text-xl font-extrabold tracking-tight text-white">
             Ringkasan Operasional
           </h2>
         </div>
 
-        {/* Sub-Kartu Kas (Inner Cards Kompak) */}
+        {/* Sub-Kartu Kas */}
         <div className="grid grid-cols-2 gap-2 relative z-10 pt-0.5">
           
           {/* Sub-Kartu Kas Operasional */}
@@ -51,7 +55,7 @@ export default function BerandaView({
               Kas Operasional
             </span>
             <p className="text-sm font-extrabold text-white">
-              Rp {(appData?.kas?.operasional || 0).toLocaleString('id-ID')}
+              Rp {Number(saldoOps).toLocaleString('id-ID')}
             </p>
           </div>
 
@@ -61,12 +65,14 @@ export default function BerandaView({
               Kas Infak (70%)
             </span>
             <p className="text-sm font-extrabold text-white">
-              Rp {(appData?.kas?.infak || 0).toLocaleString('id-ID')}
+              Rp {Number(saldoInfak).toLocaleString('id-ID')}
             </p>
           </div>
 
         </div>
       </div>
+
+      {/* Sisa elemen tombol Scan, Counter, & Aktivitas Terkini di BerandaView tetap seperti sebelumnya */}
 
       {/* Scan QR Button */}
       <button
