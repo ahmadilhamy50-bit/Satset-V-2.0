@@ -149,37 +149,75 @@ export default function SetelView({
     alert('✅ Saldo berhasil disesuaikan dan dicatat dalam Jurnal Audit!');
   };
 
-  // Reset Total Data Demo (Hapus Transaksi & Inventaris)
-  const handleResetDemoData = () => {
-    const confirmFirst = window.confirm(
-      'Apakah Anda yakin ingin MENGHAPUS SEMUA DATA DEMO?\n\nSemua riwayat transaksi, inventaris, dan pemeliharaan akan dikosongkan untuk persiapan penggunaan pertama kali.'
-    );
+  // RESET TOTAL DATA DEMO (Hapus Transaksi & Inventaris)
+  const handleResetDemoData = async () => {
+    try {
+      // STEP 1: KONFIRMASI PERTAMA
+      const confirmFirst = window.confirm(
+        'Apakah Anda yakin ingin MENGHAPUS SEMUA DATA DEMO?\n\nSemua riwayat transaksi, inventaris, dan pemeliharaan akan dikosongkan untuk persiapan penggunaan pertama kali.'
+      );
 
-    if (confirmFirst) {
+      if (!confirmFirst) {
+        return; // Batal
+      }
+
+      // STEP 2: KONFIRMASI KEDUA (KETIK "HAPUS")
       const confirmSecond = window.prompt(
         'Ketik "HAPUS" untuk mengonfirmasi pembersihan total data demo:'
       );
 
-      if (confirmSecond === 'HAPUS') {
-        setAppData((prev) => ({
-          ...prev,
-          inventaris: [],
-          transaksi: [],
-          pemeliharaan: [],
-          mutasiAsetHistory: [],
-          aktivitasTerkini: [
-            {
-              id: 'akt-reset-' + Date.now(),
-              jenis: 'sistem',
-              ikon: '⚙️',
-              judul: 'Sistem Diinisialisasi',
-              deskripsi: 'Data demo telah dibersihkan. Aplikasi siap digunakan!',
-              waktu: 'Baru saja'
-            }
-          ]
-        }));
-        alert('Berhasil! Seluruh data demo telah dikosongkan.');
+      // PERBAIKAN: Case-insensitive + trim spasi
+      if (!confirmSecond || confirmSecond.trim().toUpperCase() !== 'HAPUS') {
+        alert('❌ Konfirmasi gagal. Silakan ketik "HAPUS" dengan benar.');
+        return;
       }
+
+      // STEP 3: PROSES PENGHAPUSAN DATA
+      // 3.1 Kosongkan state lokal React
+      const emptyData = {
+        ...appData,
+        transaksi: [],
+        inventaris: [],
+        pemeliharaan: [],
+        mutasiAsetHistory: [],
+        aktivitasTerkini: [
+          {
+            id: 'akt-reset-' + Date.now(),
+            jenis: 'sistem',
+            ikon: '⚙️',
+            judul: 'Sistem Diinisialisasi',
+            deskripsi: 'Data demo telah dibersihkan. Aplikasi siap digunakan!',
+            waktu: 'Baru saja'
+          }
+        ]
+      };
+      setAppData(emptyData);
+
+      // 3.2 Hapus data di localStorage
+      localStorage.removeItem('satset_app_data');
+      localStorage.removeItem('satset_inventaris');
+      localStorage.removeItem('satset_transaksi');
+      localStorage.removeItem('satset_pemeliharaan');
+      
+      // Simpan state kosong agar data demo tidak kembali
+      localStorage.setItem('satset_app_data', JSON.stringify(emptyData));
+
+      // 3.3 Hapus data di Supabase (jika terhubung)
+      await Promise.all([
+        supabase.from('pengeluaran').delete().neq('id', 0),
+        supabase.from('pemasukan').delete().neq('id', 0),
+        supabase.from('pemeliharaan').delete().neq('id', 0),
+        supabase.from('inventaris').delete().neq('id', 0)
+      ]);
+
+      // STEP 4: NOTIFIKASI SUKSES
+      alert('✅ Berhasil! Seluruh data demo telah dikosongkan.');
+      triggerToast('🧹 Semua data demo & database berhasil dibersihkan total!');
+      
+    } catch (err) {
+      console.error("Gagal membersihkan database Supabase:", err);
+      alert('⚠️ Data lokal dibersihkan, namun gagal membersihkan database Supabase.');
+      triggerToast('⚠️ Data lokal dibersihkan, namun sync ke Supabase gagal/offline.');
     }
   };
 

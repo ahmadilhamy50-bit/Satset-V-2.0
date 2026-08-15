@@ -2074,45 +2074,31 @@ function ModalQuickScan({ onClose, inventarisList, onSelectAsset, triggerToast }
   const [cameraError, setCameraError] = useState(null);
   const scannerRef = useRef(null);
 
+  // Ganti blok pengaktifan kamera di ModalQuickScan dengan ini:
   useEffect(() => {
-    // Import pustaka html5-qrcode secara dinamis
-    import('html5-qrcode').then(({ Html5QrcodeScanner }) => {
-      const scanner = new Html5QrcodeScanner(
-        "reader",
-        { 
-          fps: 10, 
-          qrbox: { width: 220, height: 220 },
-          aspectRatio: 1.0,
-          showTorchButtonIfSupported: true
+    import('html5-qrcode').then(({ Html5Qrcode }) => {
+      const html5QrCode = new Html5Qrcode("reader");
+      scannerRef.current = html5QrCode;
+
+      // Paksa menggunakan kamera belakang ("environment")
+      html5QrCode.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 220, height: 220 } },
+        (decodedText) => {
+          html5QrCode.stop().then(() => handleProcessCode(decodedText));
         },
-        /* verbose= */ false
-      );
-
-      scannerRef.current = scanner;
-
-      const onScanSuccess = (decodedText) => {
-        // Hentikan scanner setelah berhasil membaca QR
-        scanner.clear().then(() => {
-          handleProcessCode(decodedText);
-        }).catch(() => {
-          handleProcessCode(decodedText);
-        });
-      };
-
-      const onScanFailure = (error) => {
-        // Abaikan kegagalan frame biasa saat mencari QR
-      };
-
-      scanner.render(onScanSuccess, onScanFailure);
-    }).catch(err => {
-      console.error("Gagal memuat html5-qrcode:", err);
-      setCameraError("Gagal memuat modul kamera.");
+        (errorMessage) => {
+          // Abaikan scan per-frame
+        }
+      ).catch(err => {
+        console.error("Gagal start kamera:", err);
+        setCameraError("Gagal membuka kamera belakang.");
+      });
     });
 
-    // Cleanup saat modal ditutup
     return () => {
-      if (scannerRef.current) {
-        scannerRef.current.clear().catch(err => console.error("Error clearing scanner", err));
+      if (scannerRef.current && scannerRef.current.isScanning) {
+        scannerRef.current.stop().catch(err => console.error(err));
       }
     };
   }, []);
