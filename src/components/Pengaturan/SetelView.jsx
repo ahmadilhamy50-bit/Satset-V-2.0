@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Icons, SATSET_BRAND, themePresets } from '../../lib/initialData';
+import { supabase } from '../../lib/supabaseClient'; // ✅ TAMBAHKAN IMPORT SUPABASE
 
 export default function SetelView({
   appData,
@@ -24,9 +25,11 @@ export default function SetelView({
   handleDeleteKategori,
   handleExportBackup,
   handleImportRestore,
-  setShowAboutModal
+  setShowAboutModal,
+  triggerToast // ✅ TAMBAHKAN PROPS triggerToast
 }) {
   const restoreFileInputRef = useRef(null);
+  
   // State untuk Modal Ubah Saldo Kas
   const [showSaldoModal, setShowSaldoModal] = useState(false);
   const [tempKasOps, setTempKasOps] = useState(appData?.kas?.operasional || 0);
@@ -34,44 +37,234 @@ export default function SetelView({
 
   // State Tambahan untuk Keamanan
   const [inputPin, setInputPin] = useState('');
-  const [alasanPenyesuaian, setAlasanPenyesuaian] = useState('');// State Accordion & Modal Konfirmasi Reset
+  const [alasanPenyesuaian, setAlasanPenyesuaian] = useState('');
+  
+  // State Accordion & Modal Konfirmasi Reset
   const [isDatabaseAccordionOpen, setIsDatabaseAccordionOpen] = useState(false);
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
   const [confirmResetText, setConfirmResetText] = useState('');
+  
+  // ✅ TAMBAHKAN: State untuk loading
+  const [isResetting, setIsResetting] = useState(false);
 
-  // Fungsi Eksekusi Bersihkan Data Demo
-  const executeResetDemoData = () => {
-    if (confirmResetText !== 'HAPUS') {
+  // ============================================
+  // DAFTAR LENGKAP TABEL YANG HARUS DIHAPUS
+  // ============================================
+  const TABLES_TO_DELETE = [
+    // 1. Data transaksi (child tables)
+    { table: 'transaksi', label: 'Transaksi' },
+    { table: 'mutasi_kas', label: 'Mutasi Kas' }, // ⚠️ KRITIS!
+    { table: 'pengeluaran', label: 'Pengeluaran' },
+    { table: 'pemasukan', label: 'Pemasukan' },
+    
+    // 2. Data pemeliharaan & inventaris
+    { table: 'pemeliharaan', label: 'Pemeliharaan' },
+    { table: 'inventaris', label: 'Inventaris' },
+    
+    // 3. Data master
+    { table: 'asal_penerimaan', label: 'Asal Penerimaan' },
+    { table: 'lokasi', label: 'Lokasi' },
+    { table: 'kategori_pengeluaran', label: 'Kategori Pengeluaran' },
+    
+    // 4. Data kas (paling akhir)
+    { table: 'kas', label: 'Kas' } // ⚠️ RESET KE 0!
+  ];
+
+  // ============================================
+  // FUNGSI HAPUS SEMUA DATA
+  // ============================================
+  const deleteAllSupabaseData = async () => {
+    console.log('🔄 Menghapus semua data Supabase...');
+    
+    let totalDeleted = 0;
+    const results = [];
+    
+    for (const item of TABLES_TO_DELETE) {
+      try {
+        console.log(`🗑️ Menghapus ${item.label} (${item.table})...`);
+        
+        // Coba metode 1: DELETE dengan neq 0
+        const { error, count } = await supabase
+          .from(item.table)
+          .delete()
+          .neq('id', 0);
+        
+        if (error) {
+          console.log(`⚠️ Metode 1 gagal untuk ${item.label}:`, error.message);
+          
+          // Metode 2: DELETE dengan not null (untuk UUID)
+          const { error: error2, count: count2 } = await supabase
+            .from(item.table)
+            .delete()
+            .not('id', 'is', null);
+          
+          if (error2) {
+            console.error(`❌ Gagal hapus ${item.label}:`, error2);
+            results.push({ ...item, status: 'failed', error: error2.message });
+          } else {
+            console.log(`✅ ${item.label}: ${count2 || 0} data dihapus (metode 2)`);
+            totalDeleted += count2 || 0;
+            results.push({ ...item, status: 'success', count: count2 || 0 });
+          }
+        } else {
+          console.log(`✅ ${item.label}: ${count || 0} data dihapus (metode 1)`);
+          totalDeleted += count || 0;
+          results.push({ ...item, status: 'success', count: count || 0 });
+        }
+        
+      } catch (err) {
+        console.error(`❌ Error pada ${item.label}:`, err);
+        results.push({ ...item, status: 'error', error: err.message });
+      }
+    }
+    
+    console.log(`📊 Total data dihapus: ${totalDeleted}`);
+    return { totalDeleted, results };
+  };
+
+  // ============================================
+  // 🗑️ FUNGSI RESET DATA DEMO (LENGKAP)
+  // ============================================
+  const handleResetDemoData = async () => {
+    // Validasi input
+    if (!confirmResetText || confirmResetText.trim().toUpperCase() !== 'HAPUS') {
       alert('⚠️ Konfirmasi gagal. Silakan ketik "HAPUS" dengan benar.');
       return;
     }
 
-    setAppData((prev) => ({
-      ...prev,
-      inventaris: [],
-      transaksi: [],
-      pemeliharaan: [],
-      mutasiAsetHistory: [],
-      aktivitasTerkini: [
-        {
-          id: 'akt-reset-' + Date.now(),
-          jenis: 'sistem',
-          ikon: '⚙️',
-          judul: 'Sistem Diinisialisasi',
-          deskripsi: 'Data demo telah dibersihkan. Aplikasi siap digunakan!',
-          waktu: 'Baru saja'
-        }
-      ]
-    }));
+    if (isResetting) return;
+    setIsResetting(true);
 
-    setShowResetConfirmModal(false);
-    setConfirmResetText('');
-    alert('✅ Berhasil! Seluruh data demo telah dikosongkan.');
+    try {
+      console.log('🔄 Memulai proses reset data lengkap...');
+      
+      // ==========================================
+      // 1. HAPUS DATA DI SUPABASE
+      // ==========================================
+      const { totalDeleted, results } = await deleteAllSupabaseData();
+      
+      // ==========================================
+      // 2. VERIFIKASI SEMUA TABEL
+      // ==========================================
+      console.log('🔄 Verifikasi semua tabel...');
+      
+      const verifyTables = [
+        'transaksi', 'mutasi_kas', 'pengeluaran', 'pemasukan',
+        'pemeliharaan', 'inventaris', 'asal_penerimaan', 'lokasi',
+        'kategori_pengeluaran', 'kas'
+      ];
+      
+      let totalRemaining = 0;
+      const remainingData = {};
+      
+      for (const table of verifyTables) {
+        const { count, error } = await supabase
+          .from(table)
+          .select('*', { count: 'exact', head: true });
+        
+        if (error) {
+          console.error(`❌ Gagal verifikasi ${table}:`, error);
+          remainingData[table] = 'Error';
+        } else {
+          remainingData[table] = count || 0;
+          totalRemaining += count || 0;
+          console.log(`📊 ${table}: ${count || 0} data tersisa`);
+        }
+      }
+      
+      console.log(`📊 TOTAL DATA TERSISA: ${totalRemaining}`);
+
+      // ==========================================
+      // 3. KOSONGKAN STATE REACT
+      // ==========================================
+      const emptyData = {
+        ...appData,
+        transaksi: [],
+        inventaris: [],
+        pemeliharaan: [],
+        mutasiAsetHistory: [],
+        kas: {
+          operasional: 0,   // ✅ RESET KE 0
+          infak: 0          // ✅ RESET KE 0
+        },
+        aktivitasTerkini: [
+          {
+            id: 'akt-reset-' + Date.now(),
+            jenis: 'sistem',
+            ikon: '⚙️',
+            judul: 'Sistem Diinisialisasi',
+            deskripsi: 'Data demo telah dibersihkan. Aplikasi siap digunakan!',
+            waktu: 'Baru saja'
+          }
+        ]
+      };
+      
+      setAppData(emptyData);
+      
+      // ==========================================
+      // 4. HAPUS LOCAL STORAGE
+      // ==========================================
+      const storageKeys = [
+        'satset_app_data',
+        'satset_inventaris',
+        'satset_transaksi',
+        'satset_pemeliharaan',
+        'satset_mutasiAsetHistory'
+      ];
+      
+      storageKeys.forEach(key => {
+        localStorage.removeItem(key);
+        console.log(`🗑️ LocalStorage key dihapus: ${key}`);
+      });
+      
+      localStorage.setItem('satset_app_data', JSON.stringify(emptyData));
+      localStorage.setItem('satset_data_reset', 'true');
+      localStorage.setItem('satset_data_version', Date.now().toString());
+      
+      // ==========================================
+      // 5. NOTIFIKASI
+      // ==========================================
+      setShowResetConfirmModal(false);
+      setConfirmResetText('');
+      
+      if (totalRemaining > 0) {
+        const detailMsg = Object.entries(remainingData)
+          .filter(([_, count]) => count > 0)
+          .map(([table, count]) => `  ${table}: ${count}`)
+          .join('\n');
+        
+        alert(
+          `⚠️ Data lokal dibersihkan, namun masih ada data di Supabase:\n\n` +
+          `${detailMsg}\n\n` +
+          `Total: ${totalRemaining} data\n\n` +
+          `💡 Silakan periksa supabase atau hapus manual.`
+        );
+        if (triggerToast) triggerToast(`⚠️ Masih ada ${totalRemaining} data di Supabase`);
+      } else {
+        alert(
+          `✅ Berhasil! Seluruh data demo telah dikosongkan.\n\n` +
+          `📊 ${totalDeleted} data dihapus dari Supabase\n` +
+          `💰 Saldo kas direset ke Rp 0`
+        );
+        if (triggerToast) triggerToast('🧹 Semua data demo & database berhasil dibersihkan total!');
+      }
+      
+      console.log('✅ Proses reset data selesai!');
+      
+    } catch (err) {
+      console.error("❌ Gagal membersihkan data:", err);
+      alert(`⚠️ Gagal membersihkan data: ${err.message || 'Unknown error'}`);
+      if (triggerToast) triggerToast('❌ Gagal reset data');
+    } finally {
+      setIsResetting(false);
+    }
   };
 
-
+  // ============================================
+  // 💰 FUNGSI SAVE SALDO AWAL
+  // ============================================
   const handleSaveSaldoAwal = () => {
-    // 1. Verifikasi PIN Otorisasi (Contoh PIN Admin/Kepsek: 123456)
+    // 1. Verifikasi PIN Otorisasi
     if (inputPin !== '757580') {
       alert('⚠️ PIN Otorisasi Salah! Perubahan saldo ditolak.');
       return;
@@ -121,7 +314,7 @@ export default function SetelView({
       });
     }
 
-    // 4. Update Data Aplikasi + Tambahkan ke Riwayat Transaksi & Aktivitas
+    // 4. Update Data Aplikasi
     setAppData((prev) => ({
       ...prev,
       kas: {
@@ -149,78 +342,9 @@ export default function SetelView({
     alert('✅ Saldo berhasil disesuaikan dan dicatat dalam Jurnal Audit!');
   };
 
-  // RESET TOTAL DATA DEMO (Hapus Transaksi & Inventaris)
-  const handleResetDemoData = async () => {
-    try {
-      // STEP 1: KONFIRMASI PERTAMA
-      const confirmFirst = window.confirm(
-        'Apakah Anda yakin ingin MENGHAPUS SEMUA DATA DEMO?\n\nSemua riwayat transaksi, inventaris, dan pemeliharaan akan dikosongkan untuk persiapan penggunaan pertama kali.'
-      );
-
-      if (!confirmFirst) {
-        return; // Batal
-      }
-
-      // STEP 2: KONFIRMASI KEDUA (KETIK "HAPUS")
-      const confirmSecond = window.prompt(
-        'Ketik "HAPUS" untuk mengonfirmasi pembersihan total data demo:'
-      );
-
-      // PERBAIKAN: Case-insensitive + trim spasi
-      if (!confirmSecond || confirmSecond.trim().toUpperCase() !== 'HAPUS') {
-        alert('❌ Konfirmasi gagal. Silakan ketik "HAPUS" dengan benar.');
-        return;
-      }
-
-      // STEP 3: PROSES PENGHAPUSAN DATA
-      // 3.1 Kosongkan state lokal React
-      const emptyData = {
-        ...appData,
-        transaksi: [],
-        inventaris: [],
-        pemeliharaan: [],
-        mutasiAsetHistory: [],
-        aktivitasTerkini: [
-          {
-            id: 'akt-reset-' + Date.now(),
-            jenis: 'sistem',
-            ikon: '⚙️',
-            judul: 'Sistem Diinisialisasi',
-            deskripsi: 'Data demo telah dibersihkan. Aplikasi siap digunakan!',
-            waktu: 'Baru saja'
-          }
-        ]
-      };
-      setAppData(emptyData);
-
-      // 3.2 Hapus data di localStorage
-      localStorage.removeItem('satset_app_data');
-      localStorage.removeItem('satset_inventaris');
-      localStorage.removeItem('satset_transaksi');
-      localStorage.removeItem('satset_pemeliharaan');
-      
-      // Simpan state kosong agar data demo tidak kembali
-      localStorage.setItem('satset_app_data', JSON.stringify(emptyData));
-
-      // 3.3 Hapus data di Supabase (jika terhubung)
-      await Promise.all([
-        supabase.from('pengeluaran').delete().neq('id', 0),
-        supabase.from('pemasukan').delete().neq('id', 0),
-        supabase.from('pemeliharaan').delete().neq('id', 0),
-        supabase.from('inventaris').delete().neq('id', 0)
-      ]);
-
-      // STEP 4: NOTIFIKASI SUKSES
-      alert('✅ Berhasil! Seluruh data demo telah dikosongkan.');
-      triggerToast('🧹 Semua data demo & database berhasil dibersihkan total!');
-      
-    } catch (err) {
-      console.error("Gagal membersihkan database Supabase:", err);
-      alert('⚠️ Data lokal dibersihkan, namun gagal membersihkan database Supabase.');
-      triggerToast('⚠️ Data lokal dibersihkan, namun sync ke Supabase gagal/offline.');
-    }
-  };
-
+  // ============================================
+  // 📝 RENDER KOMPONEN
+  // ============================================
   return (
     <div className="space-y-4">
       <div>
@@ -579,8 +703,7 @@ export default function SetelView({
           )}
         </div>
 
-        {/* KELOMPOK MENU: MANAJEMEN DATABASE & SALDO (ACCORDION TERTUTUP) */}
-        
+        {/* KELOMPOK MENU: MANAJEMEN DATABASE & SALDO */}
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden transition-all duration-200">
           
           {/* Header Accordion */}
@@ -627,19 +750,33 @@ export default function SetelView({
                 <span className="text-xs text-slate-400">➔</span>
               </button>
 
-              {/* Tombol Hapus Data Demo */}
+              {/* Tombol Hapus Data Demo - ✅ DIPERBAIKI */}
               <button
-                onClick={() => setShowResetConfirmModal(true)}
-                className="w-full flex items-center justify-between p-3 rounded-xl bg-rose-50/80 hover:bg-rose-100/80 border border-rose-200/80 transition-all text-left group shadow-2xs"
+                onClick={() => {
+                  setConfirmResetText(''); // Reset input
+                  setShowResetConfirmModal(true);
+                }}
+                disabled={isResetting}
+                className={`w-full flex items-center justify-between p-3 rounded-xl transition-all text-left shadow-2xs ${
+                  isResetting 
+                    ? 'bg-slate-100 border-slate-200 cursor-not-allowed opacity-60' 
+                    : 'bg-rose-50/80 hover:bg-rose-100/80 border border-rose-200/80 group'
+                }`}
               >
                 <div className="flex items-center gap-3">
-                  <span className="text-base">🗑️</span>
+                  <span className="text-base">{isResetting ? '⏳' : '🗑️'}</span>
                   <div>
-                    <p className="text-xs font-bold text-rose-700">Bersihkan Data Demo</p>
-                    <p className="text-[10px] text-rose-500">Kosongkan aset, transaksi & WO untuk pakai baru</p>
+                    <p className="text-xs font-bold text-rose-700">
+                      {isResetting ? 'Sedang Membersihkan...' : 'Bersihkan Data Demo'}
+                    </p>
+                    <p className="text-[10px] text-rose-500">
+                      {isResetting ? 'Mohon tunggu...' : 'Kosongkan aset, transaksi & WO untuk pakai baru'}
+                    </p>
                   </div>
                 </div>
-                <span className="text-xs text-rose-400 group-hover:translate-x-0.5 transition-transform">➔</span>
+                <span className={`text-xs ${isResetting ? 'text-slate-400' : 'text-rose-400 group-hover:translate-x-0.5 transition-transform'}`}>
+                  {isResetting ? '⏳' : '➔'}
+                </span>
               </button>
 
             </div>
@@ -726,7 +863,7 @@ export default function SetelView({
           </div>
         )}
 
-        {/* MODAL POP-UP KONFIRMASI RESET DATA DEMO */}
+        {/* MODAL POP-UP KONFIRMASI RESET DATA DEMO - ✅ DIPERBAIKI */}
         {showResetConfirmModal && (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-fadeIn">
             <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-slate-100 text-slate-800 my-auto">
@@ -743,6 +880,9 @@ export default function SetelView({
                 <p className="text-xs text-slate-500 leading-relaxed">
                   Semua riwayat <span className="font-bold text-slate-700">transaksi, inventaris, dan pemeliharaan</span> akan dikosongkan untuk persiapan penggunaan pertama kali.
                 </p>
+                <p className="text-[10px] text-rose-600 font-bold mt-1">
+                  ⚠️ Data di Supabase dan localStorage akan dihapus permanen!
+                </p>
               </div>
 
               <div className="bg-rose-50 p-3 rounded-2xl border border-rose-100 space-y-1.5">
@@ -755,6 +895,8 @@ export default function SetelView({
                   value={confirmResetText}
                   onChange={(e) => setConfirmResetText(e.target.value)}
                   className="w-full px-3 py-2 text-xs font-bold text-center border border-rose-200 bg-white rounded-xl focus:ring-2 focus:ring-rose-500 outline-none uppercase"
+                  autoFocus
+                  disabled={isResetting}
                 />
               </div>
 
@@ -764,15 +906,21 @@ export default function SetelView({
                     setShowResetConfirmModal(false);
                     setConfirmResetText('');
                   }}
-                  className="w-1/2 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-bold text-xs transition-colors"
+                  disabled={isResetting}
+                  className="w-1/2 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-bold text-xs transition-colors disabled:opacity-50"
                 >
                   Batal
                 </button>
                 <button
-                  onClick={executeResetDemoData}
-                  className="w-1/2 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs shadow-xs transition-all active:scale-95"
+                  onClick={handleResetDemoData} // ✅ Panggil fungsi yang LENGKAP
+                  disabled={isResetting || confirmResetText.trim().toUpperCase() !== 'HAPUS'}
+                  className={`w-1/2 py-2.5 rounded-xl font-bold text-xs shadow-xs transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
+                    isResetting || confirmResetText.trim().toUpperCase() !== 'HAPUS'
+                      ? 'bg-slate-300 text-slate-500'
+                      : 'bg-rose-600 hover:bg-rose-700 text-white'
+                  }`}
                 >
-                  Ya, Bersihkan
+                  {isResetting ? '⏳ Menghapus...' : 'Ya, Bersihkan'}
                 </button>
               </div>
 
