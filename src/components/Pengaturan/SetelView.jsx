@@ -48,134 +48,25 @@ export default function SetelView({
   const [isResetting, setIsResetting] = useState(false);
 
   // ============================================
-  // DAFTAR LENGKAP TABEL YANG HARUS DIHAPUS
-  // ============================================
-  const TABLES_TO_DELETE = [
-    // 1. Data transaksi (child tables)
-    { table: 'transaksi', label: 'Transaksi' },
-    { table: 'mutasi_kas', label: 'Mutasi Kas' }, // ⚠️ KRITIS!
-    { table: 'pengeluaran', label: 'Pengeluaran' },
-    { table: 'pemasukan', label: 'Pemasukan' },
-    
-    // 2. Data pemeliharaan & inventaris
-    { table: 'pemeliharaan', label: 'Pemeliharaan' },
-    { table: 'inventaris', label: 'Inventaris' },
-    
-    // 3. Data master
-    { table: 'asal_penerimaan', label: 'Asal Penerimaan' },
-    { table: 'lokasi', label: 'Lokasi' },
-    { table: 'kategori_pengeluaran', label: 'Kategori Pengeluaran' },
-    
-    // 4. Data kas (paling akhir)
-    { table: 'kas', label: 'Kas' } // ⚠️ RESET KE 0!
-  ];
-
-  // ============================================
-  // FUNGSI HAPUS SEMUA DATA
-  // ============================================
-  const deleteAllSupabaseData = async () => {
-    console.log('🔄 Menghapus semua data Supabase...');
-    
-    let totalDeleted = 0;
-    const results = [];
-    
-    for (const item of TABLES_TO_DELETE) {
-      try {
-        console.log(`🗑️ Menghapus ${item.label} (${item.table})...`);
-        
-        // Coba metode 1: DELETE dengan neq 0
-        const { error, count } = await supabase
-          .from(item.table)
-          .delete()
-          .neq('id', 0);
-        
-        if (error) {
-          console.log(`⚠️ Metode 1 gagal untuk ${item.label}:`, error.message);
-          
-          // Metode 2: DELETE dengan not null (untuk UUID)
-          const { error: error2, count: count2 } = await supabase
-            .from(item.table)
-            .delete()
-            .not('id', 'is', null);
-          
-          if (error2) {
-            console.error(`❌ Gagal hapus ${item.label}:`, error2);
-            results.push({ ...item, status: 'failed', error: error2.message });
-          } else {
-            console.log(`✅ ${item.label}: ${count2 || 0} data dihapus (metode 2)`);
-            totalDeleted += count2 || 0;
-            results.push({ ...item, status: 'success', count: count2 || 0 });
-          }
-        } else {
-          console.log(`✅ ${item.label}: ${count || 0} data dihapus (metode 1)`);
-          totalDeleted += count || 0;
-          results.push({ ...item, status: 'success', count: count || 0 });
-        }
-        
-      } catch (err) {
-        console.error(`❌ Error pada ${item.label}:`, err);
-        results.push({ ...item, status: 'error', error: err.message });
-      }
-    }
-    
-    console.log(`📊 Total data dihapus: ${totalDeleted}`);
-    return { totalDeleted, results };
-  };
-
-  // ============================================
   // 🗑️ FUNGSI RESET DATA DEMO (LENGKAP)
   // ============================================
   const handleResetDemoData = async () => {
-    // Validasi input
+    // Validasi input kosong
     if (!confirmResetText || confirmResetText.trim().toUpperCase() !== 'HAPUS') {
       alert('⚠️ Konfirmasi gagal. Silakan ketik "HAPUS" dengan benar.');
       return;
     }
 
+    // Cegah double click
     if (isResetting) return;
+    
     setIsResetting(true);
 
     try {
-      console.log('🔄 Memulai proses reset data lengkap...');
+      console.log('🔄 Memulai proses reset data...');
       
       // ==========================================
-      // 1. HAPUS DATA DI SUPABASE
-      // ==========================================
-      const { totalDeleted, results } = await deleteAllSupabaseData();
-      
-      // ==========================================
-      // 2. VERIFIKASI SEMUA TABEL
-      // ==========================================
-      console.log('🔄 Verifikasi semua tabel...');
-      
-      const verifyTables = [
-        'transaksi', 'mutasi_kas', 'pengeluaran', 'pemasukan',
-        'pemeliharaan', 'inventaris', 'asal_penerimaan', 'lokasi',
-        'kategori_pengeluaran', 'kas'
-      ];
-      
-      let totalRemaining = 0;
-      const remainingData = {};
-      
-      for (const table of verifyTables) {
-        const { count, error } = await supabase
-          .from(table)
-          .select('*', { count: 'exact', head: true });
-        
-        if (error) {
-          console.error(`❌ Gagal verifikasi ${table}:`, error);
-          remainingData[table] = 'Error';
-        } else {
-          remainingData[table] = count || 0;
-          totalRemaining += count || 0;
-          console.log(`📊 ${table}: ${count || 0} data tersisa`);
-        }
-      }
-      
-      console.log(`📊 TOTAL DATA TERSISA: ${totalRemaining}`);
-
-      // ==========================================
-      // 3. KOSONGKAN STATE REACT
+      // 1. KOSONGKAN STATE REACT
       // ==========================================
       const emptyData = {
         ...appData,
@@ -183,10 +74,6 @@ export default function SetelView({
         inventaris: [],
         pemeliharaan: [],
         mutasiAsetHistory: [],
-        kas: {
-          operasional: 0,   // ✅ RESET KE 0
-          infak: 0          // ✅ RESET KE 0
-        },
         aktivitasTerkini: [
           {
             id: 'akt-reset-' + Date.now(),
@@ -200,9 +87,10 @@ export default function SetelView({
       };
       
       setAppData(emptyData);
-      
+      console.log('✅ State React dikosongkan');
+
       // ==========================================
-      // 4. HAPUS LOCAL STORAGE
+      // 2. HAPUS DATA DI LOCAL STORAGE
       // ==========================================
       const storageKeys = [
         'satset_app_data',
@@ -217,44 +105,87 @@ export default function SetelView({
         console.log(`🗑️ LocalStorage key dihapus: ${key}`);
       });
       
+      // Simpan data kosong + flag reset
       localStorage.setItem('satset_app_data', JSON.stringify(emptyData));
       localStorage.setItem('satset_data_reset', 'true');
       localStorage.setItem('satset_data_version', Date.now().toString());
-      
+      console.log('✅ LocalStorage diperbarui dengan data kosong');
+
       // ==========================================
-      // 5. NOTIFIKASI
+      // 3. HAPUS DATA DI SUPABASE
+      // ==========================================
+      console.log('🔄 Menghapus data Supabase...');
+      
+      const tableNames = ['pengeluaran', 'pemasukan', 'pemeliharaan', 'inventaris'];
+      const deletePromises = tableNames.map(table => 
+        supabase.from(table).delete().neq('id', 0)
+      );
+
+      const results = await Promise.allSettled(deletePromises);
+      
+      // Cek hasil penghapusan
+      let supabaseError = false;
+      results.forEach((result, index) => {
+        if (result.status === 'rejected') {
+          console.error(`❌ Gagal hapus tabel ${tableNames[index]}:`, result.reason);
+          supabaseError = true;
+        } else {
+          console.log(`✅ Tabel ${tableNames[index]} berhasil dikosongkan`);
+        }
+      });
+
+      // ==========================================
+      // 4. VERIFIKASI DATA DI SUPABASE
+      // ==========================================
+      console.log('🔄 Verifikasi data Supabase...');
+      
+      const verifyPromises = tableNames.map(table => 
+        supabase.from(table).select('*', { count: 'exact', head: true })
+      );
+      
+      const verifyResults = await Promise.all(verifyPromises);
+      let totalDataLeft = 0;
+      const dataCounts = {};
+      
+      verifyResults.forEach((result, index) => {
+        const count = result.count || 0;
+        totalDataLeft += count;
+        dataCounts[tableNames[index]] = count;
+        console.log(`📊 ${tableNames[index]}: ${count} data tersisa`);
+      });
+
+      console.log(`📊 Total data tersisa di Supabase: ${totalDataLeft}`);
+
+      // ==========================================
+      // 5. TUTUP MODAL & RESET STATE
       // ==========================================
       setShowResetConfirmModal(false);
       setConfirmResetText('');
-      
-      if (totalRemaining > 0) {
-        const detailMsg = Object.entries(remainingData)
-          .filter(([_, count]) => count > 0)
-          .map(([table, count]) => `  ${table}: ${count}`)
-          .join('\n');
-        
-        alert(
-          `⚠️ Data lokal dibersihkan, namun masih ada data di Supabase:\n\n` +
-          `${detailMsg}\n\n` +
-          `Total: ${totalRemaining} data\n\n` +
-          `💡 Silakan periksa supabase atau hapus manual.`
-        );
-        if (triggerToast) triggerToast(`⚠️ Masih ada ${totalRemaining} data di Supabase`);
+
+      // ==========================================
+      // 6. NOTIFIKASI
+      // ==========================================
+      if (supabaseError) {
+        const msg = '⚠️ Data lokal dibersihkan, namun gagal membersihkan database Supabase.';
+        alert(msg);
+        if (triggerToast) triggerToast(msg);
+      } else if (totalDataLeft > 0) {
+        const msg = `⚠️ Data lokal dibersihkan, namun masih ada ${totalDataLeft} data di Supabase.`;
+        alert(msg);
+        if (triggerToast) triggerToast(msg);
       } else {
-        alert(
-          `✅ Berhasil! Seluruh data demo telah dikosongkan.\n\n` +
-          `📊 ${totalDeleted} data dihapus dari Supabase\n` +
-          `💰 Saldo kas direset ke Rp 0`
-        );
+        const msg = '✅ Berhasil! Seluruh data demo telah dikosongkan.';
+        alert(msg);
         if (triggerToast) triggerToast('🧹 Semua data demo & database berhasil dibersihkan total!');
       }
-      
+
       console.log('✅ Proses reset data selesai!');
       
     } catch (err) {
       console.error("❌ Gagal membersihkan data:", err);
-      alert(`⚠️ Gagal membersihkan data: ${err.message || 'Unknown error'}`);
-      if (triggerToast) triggerToast('❌ Gagal reset data');
+      const msg = `⚠️ Gagal membersihkan data: ${err.message || 'Unknown error'}`;
+      alert(msg);
+      if (triggerToast) triggerToast(msg);
     } finally {
       setIsResetting(false);
     }

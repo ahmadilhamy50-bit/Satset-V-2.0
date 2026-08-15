@@ -82,7 +82,6 @@ const renderBadgeKondisi = (kondisiRaw) => {
 };
 
 export default function App() {
-  // State untuk Splash Screen Pembuka
   const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
@@ -106,9 +105,12 @@ export default function App() {
     };
   });
 
-  const [activeTab, setActiveTab] = useState('dashboard'); 
-  const [appData, setAppData] = useState(initialData);
+  // 💡 PERBAIKAN 1: Simpan & Baca activeTab dari LocalStorage
+  const [activeTab, setActiveTab] = useState(() => {
+    return localStorage.getItem('satset_active_tab') || 'dashboard';
+  }); 
 
+  const [appData, setAppData] = useState(initialData);
   const [showToast, setShowToast] = useState('');
 
   const triggerToast = (msg) => {
@@ -116,7 +118,6 @@ export default function App() {
     setTimeout(() => setShowToast(''), 3500);
   };
 
-  // 💡 LOGIKA IZIN AKSES DITEMPATKAN DI DALAM APP() AGAR BISA MEMBACA STATE ROLE & ACTIVETAB
   const canAccessTab = (tabId, userRole) => {
     if (userRole === 'admin') return true;
 
@@ -127,11 +128,17 @@ export default function App() {
     return true;
   };
 
+  const changeTab = (tabId) => {
+    setActiveTab(tabId);
+    localStorage.setItem('satset_active_tab', tabId);
+    window.history.pushState({ tab: tabId }, '', `#${tabId}`);
+  };
+
   const handleTabClick = (tabId) => {
     const isAllowed = canAccessTab(tabId, role);
     
     if (isAllowed) {
-      setActiveTab(tabId);
+      changeTab(tabId);
     } else {
       const roleNama = role.replace('_', ' ').toUpperCase();
       triggerToast(`🔒 Akses Dibatasi: Menu ${tabId.toUpperCase()} khusus Administrator. (Mode: ${roleNama})`);
@@ -144,7 +151,7 @@ export default function App() {
     if (inputPin === validPin) {
       setRole(targetRole);
       localStorage.setItem('satset_user_role', targetRole);
-      setActiveTab('dashboard');
+      changeTab('dashboard');
       triggerToast(`✅ Akses Berhasil! Mode diubah ke ${targetRole.replace('_', ' ').toUpperCase()}`);
       return true;
     } else {
@@ -280,50 +287,52 @@ export default function App() {
     setShowAboutModal(false);
   };
 
+  // 💡 PERBAIKAN 2: Penanganan Tombol Back HP & State Navigasi
   useEffect(() => {
-    window.history.pushState({ tab: activeTab }, '');
+    window.history.pushState({ tab: activeTab }, '', `#${activeTab}`);
 
-    const handlePopState = () => {
+    const handlePopState = (event) => {
       if (isAnyModalOpen) {
         closeAllModals();
-        window.history.pushState({ tab: activeTab }, '');
+        window.history.pushState({ tab: activeTab }, '', `#${activeTab}`);
         return;
       }
 
       if (keuanganSubTab === 'rekap' && keuanganViewMode === 'detail') {
         setKeuanganViewMode('master');
         setSelectedReportCard(null);
-        window.history.pushState({ tab: activeTab }, '');
         return;
       }
 
       if (sarprasSubTab === 'rekap' && sarprasViewMode === 'detail') {
         setSarprasViewMode('master');
         setSelectedSarprasReportCard(null);
-        window.history.pushState({ tab: activeTab }, '');
         return;
       }
 
       if (invSubTab === 'rekap' && invViewMode === 'detail') {
         setInvViewMode('master');
         setSelectedInvReportCard(null);
-        window.history.pushState({ tab: activeTab }, '');
         return;
       }
 
-      if (activeTab !== 'dashboard') {
-        setActiveTab('dashboard');
-        window.history.pushState({ tab: 'dashboard' }, '');
+      if (event.state && event.state.tab) {
+        setActiveTab(event.state.tab);
+        localStorage.setItem('satset_active_tab', event.state.tab);
         return;
       }
 
-      const now = Date.now();
-      if (now - lastBackPressTime.current < 2000) {
-        // Exit
+      if (activeTab === 'dashboard') {
+        const now = Date.now();
+        if (now - lastBackPressTime.current < 2000) {
+          // Exit
+        } else {
+          lastBackPressTime.current = now;
+          triggerToast('⚠️ Tekan sekali lagi tombol Back untuk keluar');
+          window.history.pushState({ tab: 'dashboard' }, '', '#dashboard');
+        }
       } else {
-        lastBackPressTime.current = now;
-        triggerToast('⚠️ Tekan sekali lagi tombol Back untuk keluar');
-        window.history.pushState({ tab: 'dashboard' }, '');
+        changeTab('dashboard');
       }
     };
 
@@ -435,10 +444,23 @@ export default function App() {
     triggerToast(`🗑️ Kategori (${katNama}) Berhasil Dihapus.`);
   };
 
+  // Ganti fungsi handleSaveTransaction di App.jsx dengan versi ini:
   const handleSaveTransaction = async (trxPayload) => {
     const timestamp = Date.now();
 
     try {
+      // 1. Ambil data Kas dari Supabase (Kas Operasional & Kas Infak)
+      const { data: kasList, error: kasErr } = await supabase.from('kas').select('id, kode_kas, nama_kas');
+      if (kasErr) throw kasErr;
+
+      if (!kasList || kasList.length === 0) {
+        triggerToast('❌ Tabel Kas masih kosong di Supabase!');
+        return;
+      }
+
+      const kasOps = kasList.find(k => k.kode_kas === 'KAS-OPS' || k.nama_kas === 'Kas Operasional') || kasList[0];
+      const kasInfak = kasList.find(k => k.kode_kas === 'KAS-INFAK' || k.nama_kas === 'Kas Infak') || (kasList[1] || kasList[0]);
+
       if (trxPayload.tipe === 'penerimaan') {
         const nominalNum = parseFloat(trxPayload.nominal) || 0;
         if (nominalNum <= 0) return triggerToast('Nominal penerimaan harus valid');
@@ -451,13 +473,25 @@ export default function App() {
 
         let asalId = null;
 
-        if (trxPayload.sumberDana === 'Infak') {
-          const infakSource = asalList?.find(a => a.is_split_auto === true || a.kategori === 'infak_jumat');
-          asalId = infakSource?.id;
+        // Pemetaan presisi ke 4 Data Master
+        if (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak") {
+          const matched = asalList?.find(a => a.kategori === 'infak_jumat' || a.is_split_auto === true);
+          asalId = matched?.id;
+        } else if (trxPayload.sumberDana === "Dana BOS") {
+          const matched = asalList?.find(a => a.kategori === 'bos');
+          asalId = matched?.id;
+        } else if (trxPayload.sumberDana === "Denda Siswa") {
+          const matched = asalList?.find(a => a.kategori === 'denda_siswa');
+          asalId = matched?.id;
         } else {
-          const nonInfakSource = asalList?.find(a => a.is_split_auto === false);
-          asalId = nonInfakSource?.id || asalList?.[0]?.id;
+          const matched = asalList?.find(a => a.kategori === 'lainnya');
+          asalId = matched?.id || asalList?.[0]?.id;
         }
+
+        // Tentukan Kas ID yang sah (UUID dari tabel kas)
+        const targetKasId = (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak") 
+          ? kasInfak.id 
+          : kasOps.id;
 
         const noRef = `IN-${timestamp.toString().slice(-6)}`;
         const sumberNama = trxPayload.sumberDana || 'Penerimaan';
@@ -472,28 +506,25 @@ export default function App() {
             no_referensi: noRef,
             tanggal: trxPayload.tanggal,
             asal_penerimaan_id: asalId,
+            kas_id: targetKasId, // Mengirim UUID 7d2bf98c... atau d311a452...
             jumlah_total: nominalNum,
             keterangan: deskripsiFinal
           }]);
 
         if (inErr) throw inErr;
 
-        if (trxPayload.sumberDana === 'Infak') {
-          triggerToast('✅ Pemasukan Infak tersimpan! Otomatis di-split 70/30 oleh Supabase.');
+        if (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak") {
+          triggerToast('✅ Pemasukan Infak tersimpan ke Kas Infak!');
         } else {
-          triggerToast(`✅ Pemasukan ${trxPayload.sumberDana} tersimpan 100% ke Kas Operasional.`);
+          triggerToast(`✅ Pemasukan ${trxPayload.sumberDana} tersimpan ke Kas Operasional.`);
         }
 
       } else {
+        // LOGIKA PENGELUARAN
         const totalNum = parseFloat(trxPayload.totalNominal) || 0;
         if (totalNum <= 0) return triggerToast('Total pengeluaran harus valid');
 
-        const { data: kasList, error: kasErr } = await supabase.from('kas').select('id, kode_kas');
-        if (kasErr) throw kasErr;
-
-        const targetKode = trxPayload.kasSumber === 'Kas Infak' ? 'KAS-INFAK' : 'KAS-OPS';
-        const targetKas = kasList?.find(k => k.kode_kas === targetKode);
-
+        const targetKas = trxPayload.kasSumber === 'Kas Infak' ? kasInfak : kasOps;
         const noKwitansi = `OUT-${timestamp.toString().slice(-6)}`;
 
         const { error: outErr } = await supabase
@@ -511,8 +542,7 @@ export default function App() {
         triggerToast('✅ Pengeluaran berhasil dicatat ke Supabase!');
       }
 
-      setActiveTab('dashboard');
-      setTimeout(() => setActiveTab('keuangan'), 50);
+      changeTab('keuangan');
 
     } catch (err) {
       console.error('Error insert ke Supabase:', err);
@@ -1006,7 +1036,7 @@ export default function App() {
                 activeTheme={activeTheme}
                 setShowAboutModal={setShowAboutModal}
                 setShowQuickScanModal={setShowQuickScanModal}
-                setActiveTab={setActiveTab}
+                setActiveTab={changeTab}
               />
             )
           )}
@@ -1146,7 +1176,7 @@ export default function App() {
 
         </main>
 
-        {/* 💡 BOTTOM NAVIGATION DENGAN DISABLED-STATE PERMISSION UI */}
+        {/* BOTTOM NAVIGATION DENGAN DISABLED-STATE PERMISSION UI */}
         <nav className="bg-white border-t border-slate-200 py-2.5 px-3 fixed sm:absolute bottom-0 left-0 right-0 z-30 flex justify-around items-center print:hidden">
           {[
             { id: 'dashboard', label: role === 'kepala_sekolah' ? 'Eksekutif' : 'Beranda', icon: Icons.Home },
@@ -1318,12 +1348,13 @@ export default function App() {
   );
 }
 
-// Sub-komponen Modal Transaksi
+// Sub-komponen Modal Transaksi (Pemasukan & Pengeluaran)
 function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList, activeTheme, triggerToast }) {
   const [tipe, setTipe] = useState('penerimaan'); 
   const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10));
 
-  const [sumberDana, setSumberDana] = useState('Infak');
+  // 💡 PERBAIKAN: Default Nilai Sumber Dana sesuai 4 Data Master Resmi
+  const [sumberDana, setSumberDana] = useState("Infak Jum'at");
   const [nominalIn, setNominalIn] = useState('');
   const [uraianIn, setUraianIn] = useState('');
 
@@ -1433,16 +1464,15 @@ function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList,
             <div className="space-y-3 pt-1 border-t border-slate-100">
               <div>
                 <label className="text-xs font-bold text-slate-600 uppercase block mb-1">Sumber Dana</label>
+                {/* 💡 PERBAIKAN: Pilihan Opsi Sumber Dana disamakan persis dengan Master Data */}
                 <select
                   value={sumberDana}
                   onChange={(e) => setSumberDana(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
                 >
-                  <option value="Infak">🕌 Infak Jumat / Komite</option>
-                  <option value="BOS">🏫 Dana BOS</option>
-                  <option value="CSR">🤝 CSR / Sponsor</option>
-                  <option value="Hibah">🎁 Hibah Tokoh Masyarakat</option>
-                  <option value="Denda Siswa">⚠️ Denda / Sanksi Siswa</option>
+                  <option value="Infak Jum'at">🕌 Infak Jum'at</option>
+                  <option value="Dana BOS">🏫 Dana BOS</option>
+                  <option value="Denda Siswa">⚠️ Denda Siswa</option>
                   <option value="Lainnya">📦 Lainnya</option>
                 </select>
               </div>
@@ -2068,28 +2098,24 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
   );
 }
 
-// Sub-komponen Modal Pemindai QR dengan Kamera HP Asli
+// Sub-komponen Modal Pemindai QR dengan Kamera HP
 function ModalQuickScan({ onClose, inventarisList, onSelectAsset, triggerToast }) {
   const [inputCode, setInputCode] = useState('');
   const [cameraError, setCameraError] = useState(null);
   const scannerRef = useRef(null);
 
-  // Ganti blok pengaktifan kamera di ModalQuickScan dengan ini:
   useEffect(() => {
     import('html5-qrcode').then(({ Html5Qrcode }) => {
       const html5QrCode = new Html5Qrcode("reader");
       scannerRef.current = html5QrCode;
 
-      // Paksa menggunakan kamera belakang ("environment")
       html5QrCode.start(
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 220, height: 220 } },
         (decodedText) => {
           html5QrCode.stop().then(() => handleProcessCode(decodedText));
         },
-        (errorMessage) => {
-          // Abaikan scan per-frame
-        }
+        (errorMessage) => {}
       ).catch(err => {
         console.error("Gagal start kamera:", err);
         setCameraError("Gagal membuka kamera belakang.");
@@ -2103,7 +2129,6 @@ function ModalQuickScan({ onClose, inventarisList, onSelectAsset, triggerToast }
     };
   }, []);
 
-  // Pemroses Hasil Scan Kode / Input Manual
   const handleProcessCode = (code) => {
     if (!code.trim()) return;
 
@@ -2135,21 +2160,19 @@ function ModalQuickScan({ onClose, inventarisList, onSelectAsset, triggerToast }
         </div>
 
         <div className="space-y-4 text-xs">
-          {/* AREA RENDER KAMERA HP */}
-          <div className="bg-slate-900 rounded-2xl p-2 text-center text-white overflow-hidden min-h-[260px] flex flex-col justify-center relative">
-            <div id="reader" className="w-full text-slate-800"></div>
+          {/* 💡 PERBAIKAN: CSS [&>video] ditambahkan agar kamera tidak bertumpuk ganda */}
+          <div className="bg-slate-900 rounded-2xl p-2 text-center text-white overflow-hidden min-h-[260px] flex flex-col justify-center relative border border-slate-700">
+            <div id="reader" className="w-full text-slate-800 [&>video]:max-h-[280px] [&>video]:object-cover [&>video]:rounded-xl"></div>
             {cameraError && (
               <p className="text-rose-400 text-xs p-2">{cameraError}</p>
             )}
           </div>
 
-          {/* ALTERNATIF INPUT MANUAL (JIKA KAMERA TERTUTUP/TIDAK DIIZINKAN) */}
           <form onSubmit={handleManualSearch} className="space-y-2 pt-2 border-t">
             <label className="text-[10px] font-bold text-slate-500 uppercase block text-center">
               Atau Input Kode Teks Manual
             </label>
             <div className="flex gap-2">
-              {/* 💡 PERBAIKAN DI SINI: tambahkan autoComplete="off" & ubah type ke "search" */}
               <input
                 type="search"
                 autoComplete="off"
@@ -2635,7 +2658,7 @@ function ModalUpdateStatusWO({ wo, statusTarget, onClose, onSave, activeTheme, t
   );
 }
 
-// 1. SUB-KOMPONEN MODAL PDF KEUANGAN RESMI
+// Sub-Komponen Cetak PDF Laporan
 export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') => {
   const printWin = window.open('', '_blank', 'width=850,height=900');
   if (!printWin) return alert('Mohon izinkan pop-up di browser untuk mengunduh PDF.');
@@ -3121,7 +3144,7 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
   printWin.document.close();
 };
 
-// Sub-Komponen Modal Pop-Up Ganti Peran Modern
+// Sub-Komponen Modal Pop-Up Ganti Peran Ber-PIN
 function ModalSwitchRoleWithPin({ onClose, onSwitchRole, currentRole, activeTheme }) {
   const [selectedTargetRole, setSelectedTargetRole] = useState('kepala_sekolah');
   const [pinInput, setPinInput] = useState('');
