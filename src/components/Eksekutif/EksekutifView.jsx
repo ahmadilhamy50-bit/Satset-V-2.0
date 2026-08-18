@@ -1,8 +1,9 @@
 // src/components/Eksekutif/EksekutifView.jsx
 import React, { useMemo } from 'react';
+import { Icons } from '../../lib/initialData';
 import { formatRelativeTime } from '../../helpers/dateUtils.js'; // Pastikan path ini benar
 
-export default function EksekutifView({ appData, aktivitasTerkini }) {
+export default function EksekutifView({ appData, aktivitasTerkini, setShowQuickScanModal }) {
   // 1. Kalkulasi Keuangan Real-time
   const totalOps = useMemo(() => appData.kas?.operasional || 0, [appData.kas]);
   const totalInfak = useMemo(() => appData.kas?.infak || 0, [appData.kas]);
@@ -30,8 +31,9 @@ export default function EksekutifView({ appData, aktivitasTerkini }) {
 
   // 4. Log Aktivitas Terakhir (Menggunakan data dari tabel aktivitas Supabase)
   const recentActivities = useMemo(() => {
-    return (aktivitasTerkini || []).slice(0, 10);
+    return (aktivitasTerkini || []).slice(0, 7);
   }, [aktivitasTerkini]);
+  
 
   return (
     <div className="space-y-4 pb-20 font-sans">
@@ -54,6 +56,24 @@ export default function EksekutifView({ appData, aktivitasTerkini }) {
         </div>
       </div>
 
+      {/* Scan QR Button */}
+      <button
+        onClick={() => setShowQuickScanModal(true)}
+        className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-2xl shadow-md flex items-center justify-between transition-all active:scale-[0.98] border border-slate-700"
+      >
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30">
+            <Icons.QrCode size={28} />
+          </div>
+          <div className="text-left">
+            <span className="block text-sm font-bold">Pindai / Scan QR Aset</span>
+            <span className="block text-[10.5px] text-slate-400 font-normal">Cek detail, lokasi & histori pemeliharaan aset secara instan</span>
+          </div>
+        </div>
+        <Icons.Scan size={38} className="opacity-80" />
+      </button>
+
+      
       {/* 💳 SEKSI 1: STATUS KAS */}
       <div className="space-y-2">
         <div className="flex justify-between items-center px-1">

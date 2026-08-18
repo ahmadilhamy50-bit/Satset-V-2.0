@@ -409,7 +409,7 @@ export default function App() {
         .from('aktivitas')
         .select('*')
         .order('waktu', { ascending: false })
-        .limit(15); // Ambil 15 aktivitas terbaru
+        .limit(7); // Ambil 4 aktivitas terbaru
 
       let formattedAktivitas = [];
       if (!aktivitasErr && aktivitasData) {
@@ -1171,7 +1171,7 @@ export default function App() {
           {/* 1. DASHBOARD */}
           {activeTab === 'dashboard' && canAccessTab('dashboard', role) && (
             role === 'kepala_sekolah' ? (
-              <EksekutifView appData={appData} activeTheme={activeTheme} aktivitasTerkini={appData.aktivitasTerkini} />
+              <EksekutifView appData={appData} activeTheme={activeTheme} setShowQuickScanModal={setShowQuickScanModal} aktivitasTerkini={appData.aktivitasTerkini} />
             ) : (
               <BerandaView
                 appData={appData}
