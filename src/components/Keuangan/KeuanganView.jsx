@@ -31,6 +31,47 @@ export default function KeuanganView({
   selectedMonthYear,
   setSelectedMonthYear
 }) {
+  // --- FUNGSI GROUPING (Ditingkatkan Keamanannya) ---
+  const groupSplitTransactions = (rawList) => {
+    // 1. Filter terlebih dahulu untuk membuang data yang tidak valid
+    const validList = (rawList || []).filter(item => item && typeof item === 'object');
+
+    const groupedMap = new Map();
+
+    validList.forEach((item) => {
+      // Jika tidak punya referensi_id, anggap berdiri sendiri menggunakan ID uniknya
+      const refId = item.referensi_id || item.id;
+      
+      if (!groupedMap.has(refId)) {
+        groupedMap.set(refId, {
+          id_transaksi_induk: refId,
+          tgl: item.tgl || new Date().toISOString().slice(0, 10),
+          tipe: item.tipe || 'penerimaan',
+          total_nominal: 0,
+          is_split: false,
+          details: [], 
+        });
+      }
+
+      const wadah = groupedMap.get(refId);
+      wadah.total_nominal += Number(item.nominal || 0);
+      
+      // Hanya push item yang valid (memiliki nominal dan tipe)
+      if (item.nominal !== undefined) {
+        wadah.details.push(item);
+      }
+
+      // Jika dalam 1 referensi_id ada lebih dari 1 baris, berarti ini transaksi split
+      if (wadah.details.length > 1) {
+        wadah.is_split = true;
+      }
+    });
+
+    // Ubah Map menjadi Array dan urutkan berdasarkan tanggal terbaru
+    return Array.from(groupedMap.values()).sort((a, b) => new Date(b.tgl) - new Date(a.tgl));
+  };
+  // --- SAMPAI SINI ---
+
   const [loading, setLoading] = useState(false);
   // State Pagination Mutasi (Default 15 transaksi)
   const [visibleMutasiCount, setVisibleMutasiCount] = useState(15);
@@ -56,22 +97,31 @@ export default function KeuanganView({
           .select('*, kas(nama_kas, kode_kas)')
           .order('tanggal', { ascending: false });
 
-        const formattedTrx = (mutasiData || []).map(m => ({
-          id: m.id,
-          no: `REF-${m.id.slice(0, 8)}`,
-          tipe: m.jenis_mutasi === 'MASUK' ? 'penerimaan' : 'pengeluaran',
-          sumber: m.kas?.nama_kas || 'Kas',
-          nominal: Number(m.jumlah),
-          tgl: new Date(m.tanggal).toISOString().slice(0, 10),
-          ket: m.keterangan,
-          detailKas: m.kas?.kode_kas === 'KAS-INFAK' ? 'Kas Infak' : 'Kas Operasional'
-        }));
+        // --- BAGIAN INI DIUBAH ---
+        const formattedTrx = (mutasiData || [])
+          // ✅ TAMBAHKAN FILTER DI SINI: Buang data dengan keterangan kosong
+          .filter(m => m.keterangan && m.keterangan.trim() !== '')
+          .map(m => ({
+            id: m.id,
+            no: `REF-${m.id.slice(0, 8)}`,
+            tipe: m.jenis_mutasi === 'MASUK' ? 'penerimaan' : 'pengeluaran',
+            sumber: m.kas?.nama_kas || 'Kas',
+            nominal: Number(m.jumlah),
+            tgl: new Date(m.tanggal).toISOString().slice(0, 10),
+            ket: m.keterangan,
+            detailKas: m.kas?.kode_kas === 'KAS-INFAK' ? 'Kas Infak' : 'Kas Operasional',
+            referensi_id: m.referensi_id || null 
+          }));
+
+        // PANGGIL GROUPING DI SINI SEBELUM SET STATE
+        const groupedTransactions = groupSplitTransactions(formattedTrx);
 
         setAppData(prev => ({
           ...prev,
-          transaksi: formattedTrx,
+          transaksi: groupedTransactions, // Simpan data yang sudah di-group
           kas: { operasional: opsSaldo, infak: infakSaldo }
         }));
+        // --- SAMPAI SINI ---
 
       } catch (err) {
         console.error('Gagal memuat data keuangan dari Supabase:', err);
@@ -151,28 +201,30 @@ export default function KeuanganView({
               {loading ? (
                 <p className="text-xs text-slate-400 py-3 text-center">Memuat riwayat mutasi...</p>
               ) : paginatedMutasi.length > 0 ? (
-                paginatedMutasi.map((t) => {
-                  // PARSING STRING DINAMIS: Pemisahan Judul dan Uraian
-                  const rawKet = t.ket || '';
-                  let judulKat = rawKet;
-                  let uraianSub = '';
-
-                  if (rawKet.includes(' - ')) {
-                    const parts = rawKet.split(' - ');
-                    judulKat = parts[0];
-                    uraianSub = parts.slice(1).join(' - ');
+                paginatedMutasi.map((item) => {
+                  // --- PENGAMANAN 1: Cegah Crash Jika details undefined atau kosong ---
+                  const firstDetail = item?.details && item.details.length > 0 ? item.details[0] : null;
+                  
+                  if (!firstDetail) {
+                    return null; // Lewati render item ini jika data tidak valid
                   }
 
+                  // --- PENGAMANAN 2: Cegah Crash saat parsing ket undefined ---
+                  const judulKat = firstDetail?.ket?.split(' - ')[0] || firstDetail?.ket || 'Transaksi Kas';
+                  const uraianSub = firstDetail?.ket?.includes?.(' - ') ? firstDetail.ket.split(' - ').slice(1).join(' - ') : '';
+
                   return (
-                    <div key={t.id} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-xs">
+                    <div key={item.id_transaksi_induk} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-xs">
                       <div className="flex justify-between items-start font-bold text-slate-800">
                         <div className="min-w-0 pr-2">
-                          <span className="font-mono text-[10px] text-slate-500 block mb-0.5">{t.no}</span>
+                          <span className="font-mono text-[10px] text-slate-500 block mb-0.5">
+                            {item.details.length > 1 ? `SPLIT-${item.id_transaksi_induk.slice(0, 6)}` : firstDetail?.no || ''}
+                          </span>
                           
                           {/* Judul Jenis Penerimaan Utama */}
                           <span className="block font-extrabold text-slate-800 leading-snug">{judulKat}</span>
                           
-                          {/* Uraian Detail di Baris Bawahnya dengan Topografi Berbeda */}
+                          {/* Uraian Detail di Baris Bawahnya */}
                           {uraianSub && (
                             <span className="block text-[11px] font-normal text-slate-500 italic mt-0.5">
                               "{uraianSub}"
@@ -180,14 +232,32 @@ export default function KeuanganView({
                           )}
                         </div>
 
-                        <span className={`text-xs font-black shrink-0 ${t.tipe === 'penerimaan' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                          {t.tipe === 'penerimaan' ? '+' : '-'} Rp {(t.nominal || 0).toLocaleString('id-ID')}
+                        {/* TOTAL NOMINAL (Gabungan dari split) */}
+                        <span className={`text-xs font-black shrink-0 ${item.tipe === 'penerimaan' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                          {item.tipe === 'penerimaan' ? '+' : '-'} Rp {item.total_nominal.toLocaleString('id-ID')}
                         </span>
                       </div>
 
-                      <div className="flex justify-between text-[10px] text-slate-500 pt-1 border-t border-slate-200/60">
-                        <span>Kas Target: <strong>{t.detailKas}</strong></span>
-                        <span>{t.tgl}</span>
+                      {/* LOGIKA BARU: TAMPILKAN RINCIAN SPLIT JIKA ADA */}
+                      {item.is_split && (
+                        <div className="mt-2 pt-2 border-t border-slate-200/60 bg-white/50 p-2 rounded-lg">
+                          <p className="text-[9px] font-bold text-slate-500 uppercase mb-1">Rincian Alokasi:</p>
+                          {item.details.map((detail, idx) => (
+                            <div key={idx} className="flex justify-between text-[10px] text-slate-700 py-0.5">
+                              <span className="flex items-center gap-1">
+                                <span className={`w-1.5 h-1.5 rounded-full ${detail.detailKas === 'Kas Infak' ? 'bg-indigo-500' : 'bg-emerald-500'}`}></span>
+                                {detail.detailKas}
+                              </span>
+                              <span className="font-bold">
+                                {detail.tipe === 'penerimaan' ? '+' : '-'} Rp {detail.nominal.toLocaleString('id-ID')}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex justify-between text-[10px] text-slate-500 pt-1 border-t border-slate-200/60 mt-1">
+                        <span>Tanggal Transaksi: <strong>{item.tgl}</strong></span>
                       </div>
                     </div>
                   );
@@ -210,7 +280,7 @@ export default function KeuanganView({
         </div>
       )}
 
-      {/* SUB-TAB 2: REKAP KAS */}
+      {/* SUB-TAB 2: REKAP KAS (BAGIAN INI TETAP LENGKAP SEPERTI ASLI ANDA) */}
       {keuanganSubTab === 'rekap' && (
         <div className="space-y-4">
           {keuanganViewMode === 'master' && (

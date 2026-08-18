@@ -47,8 +47,8 @@ export default function SetelView({
   // ✅ TAMBAHKAN: State untuk loading
   const [isResetting, setIsResetting] = useState(false);
 
-  // ============================================
-  // 🗑️ FUNGSI RESET DATA DEMO (LENGKAP)
+    // ============================================
+  // 🗑️ FUNGSI RESET DATA DEMO (VERSI AMAN)
   // ============================================
   const handleResetDemoData = async () => {
     // Validasi input kosong
@@ -68,6 +68,7 @@ export default function SetelView({
       // ==========================================
       // 1. KOSONGKAN STATE REACT
       // ==========================================
+      // Kita tetap menyimpan data Master (Pengaturan, Requester, Kategori, Lokasi)
       const emptyData = {
         ...appData,
         transaksi: [],
@@ -112,11 +113,14 @@ export default function SetelView({
       console.log('✅ LocalStorage diperbarui dengan data kosong');
 
       // ==========================================
-      // 3. HAPUS DATA DI SUPABASE
+      // 3. HAPUS DATA DI SUPABASE (HANYA DATA TRANSAKSIONAL)
       // ==========================================
-      console.log('🔄 Menghapus data Supabase...');
+      console.log('🔄 Menghapus data Supabase (Hanya data transaksional)...');
       
-      const tableNames = ['pengeluaran', 'pemasukan', 'pemeliharaan', 'inventaris'];
+      // ⚠️ PERBAIKAN PENTING: Hapus hanya tabel mutasi_kas, inventaris, dan pemeliharaan
+      // Tabel referensi (kas, pengaturan, lokasi, asal_penerimaan, kategori_pengeluaran) TIDAK dihapus!
+      const tableNames = ['mutasi_kas', 'inventaris', 'pemeliharaan'];
+      
       const deletePromises = tableNames.map(table => 
         supabase.from(table).delete().neq('id', 0)
       );
@@ -135,48 +139,22 @@ export default function SetelView({
       });
 
       // ==========================================
-      // 4. VERIFIKASI DATA DI SUPABASE
-      // ==========================================
-      console.log('🔄 Verifikasi data Supabase...');
-      
-      const verifyPromises = tableNames.map(table => 
-        supabase.from(table).select('*', { count: 'exact', head: true })
-      );
-      
-      const verifyResults = await Promise.all(verifyPromises);
-      let totalDataLeft = 0;
-      const dataCounts = {};
-      
-      verifyResults.forEach((result, index) => {
-        const count = result.count || 0;
-        totalDataLeft += count;
-        dataCounts[tableNames[index]] = count;
-        console.log(`📊 ${tableNames[index]}: ${count} data tersisa`);
-      });
-
-      console.log(`📊 Total data tersisa di Supabase: ${totalDataLeft}`);
-
-      // ==========================================
-      // 5. TUTUP MODAL & RESET STATE
+      // 4. TUTUP MODAL & RESET STATE
       // ==========================================
       setShowResetConfirmModal(false);
       setConfirmResetText('');
 
       // ==========================================
-      // 6. NOTIFIKASI
+      // 5. NOTIFIKASI
       // ==========================================
       if (supabaseError) {
-        const msg = '⚠️ Data lokal dibersihkan, namun gagal membersihkan database Supabase.';
-        alert(msg);
-        if (triggerToast) triggerToast(msg);
-      } else if (totalDataLeft > 0) {
-        const msg = `⚠️ Data lokal dibersihkan, namun masih ada ${totalDataLeft} data di Supabase.`;
+        const msg = '⚠️ Data lokal dibersihkan, namun terjadi kendala pada database Supabase. Saldo dan Master data aman.';
         alert(msg);
         if (triggerToast) triggerToast(msg);
       } else {
-        const msg = '✅ Berhasil! Seluruh data demo telah dikosongkan.';
+        const msg = '✅ Berhasil! Data demo dibersihkan. Saldo kas dan data master tetap aman.';
         alert(msg);
-        if (triggerToast) triggerToast('🧹 Semua data demo & database berhasil dibersihkan total!');
+        if (triggerToast) triggerToast('🧹 Data demo berhasil dibersihkan! Saldo tetap aman.');
       }
 
       console.log('✅ Proses reset data selesai!');
@@ -302,7 +280,7 @@ export default function SetelView({
             </div>
           </div>
 
-          <p className="text-[11px] text-emerald-100/90 leading-snug bg-black/20 p-2.5 rounded-xl border border-white/10">
+          <p className="text-[11px] text-emerald-100/90 leading-snug bg-black/20 p-2.5 rounded-xl border border-white/10 text-justify">
             {SATSET_BRAND.deskripsiResmi}
           </p>
 

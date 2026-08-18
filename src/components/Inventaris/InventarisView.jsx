@@ -1,7 +1,7 @@
 // src/components/Inventaris/InventarisView.jsx
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Icons } from '../../lib/initialData';
-
+import { supabase } from '../../lib/supabaseClient.js';
 export default function InventarisView({
   role,
   appData,
@@ -27,7 +27,8 @@ export default function InventarisView({
   setShowTambahAsetModal,
   setShowMutasiModal,
   setShowInvPdfModal,
-  handleShareWhatsApp
+  handleShareWhatsApp,
+  fetchRealtimeTransactions
 }) {
   return (
     <div className="space-y-4 relative min-h-[500px]">
@@ -496,3 +497,473 @@ const getKondisiBadge = (kondisiRaw) => {
     </span>
   );
 };
+
+// 💡 ModalDetailAset - Detail aset dengan QR
+function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, triggerToast, fetchRealtimeTransactions }) {
+  if (!item) return null;
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [historyList, setHistoryList] = useState([]);
+  useEffect(() => {
+    async function fetchHistory() {
+      if (!item || !item.id) return;
+
+      const { data, error } = await supabase
+        .from('inventaris_history')
+        .select('*')
+        .eq('inventaris_id', item.id)
+        .order('tgl_perubahan', { ascending: false });
+
+      // ✅ Gunakan struktur if-else seperti ini:
+      if (error) {
+        console.error('❌ Error fetch history:', error.message);
+      } else {
+        setHistoryList(data || []);
+      }
+    }
+    fetchHistory();
+  }, [item]);
+
+  const [kondisi, setKondisi] = useState(item.kondisi || 'baik');
+  const [lokasiId, setLokasiId] = useState(item.lokasiId || '');
+  const [catatan, setCatatan] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(item.kodeQr || item.kode_barang)}`;
+  const namaSekolah = appData?.pengaturan?.namaSekolah || 'SMP NEGERI 3 PULAU LAUT TENGAH';
+
+  const handleUpdateAset = async (e) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+
+    const timestampSekarang = new Date().toISOString();
+
+    try {
+      const selectedLok = (appData.lokasiList || []).find(l => l.id === lokasiId);
+      const namaLokasiBaru = selectedLok?.nama_lokasi || item.lokasi;
+
+      let kondisiDb = 'Baik';
+      if (kondisi === 'rusak' || kondisi === 'rusak berat') kondisiDb = 'Rusak Berat';
+      else if (kondisi === 'perbaikan' || kondisi === 'rusak ringan') kondisiDb = 'Rusak Ringan';
+      else if (kondisi === 'dihapuskan') kondisiDb = 'Dihapuskan';
+
+      // 1. UPDATE TABEL INVENTARIS
+      const { error } = await supabase
+        .from('inventaris')
+        .update({
+          kondisi: kondisiDb,
+          lokasi_id: lokasiId || item.lokasiId
+        })
+        .eq('id', item.id);
+
+      if (error) throw error;
+
+      // 2. INSERT KE TABEL INVENTARIS_HISTORY
+      const { error: historyError } = await supabase
+        .from('inventaris_history')
+        .insert([{
+          inventaris_id: item.id,
+          tgl_perubahan: new Date().toISOString().split('T')[0],
+          kondisi_sebelum: item.kondisi,
+          kondisi_sesudah: kondisi.toLowerCase(),
+          lokasi_sebelum: item.lokasiId,
+          lokasi_sesudah: lokasiId || item.lokasiId,
+          catatan: catatan || `Update kondisi ke ${kondisiDb}`
+        }]);
+
+      if (historyError) throw historyError;
+
+      // ==========================================================
+      // --- TAMBAHKAN BAGIAN INI (Mencatat Aktivitas) ---
+      // ==========================================================
+      const aktivitasPayload = {
+        jenis: 'inventaris',
+        ikon: '📦',
+        judul: 'Kondisi Aset Diperbarui',
+        deskripsi: `${item.nama} → ${kondisiDb} (${catatan || 'Update manual'})`,
+        waktu: timestampSekarang,
+        created_at: timestampSekarang,
+      };
+      const { error: aktivitasError } = await supabase
+        .from('aktivitas')
+        .insert([aktivitasPayload]);
+
+      if (aktivitasError) console.error('Gagal mencatat aktivitas:', aktivitasError);
+      // ==========================================================
+
+      // 3. FETCH ULANG DATA INVENTARIS DARI SUPABASE
+      const { data: freshData, error: fetchError } = await supabase
+        .from('inventaris')
+        .select('*, lokasi(nama_lokasi)')
+        .eq('id', item.id)
+        .single();
+
+      if (fetchError) throw fetchError;
+
+      // 4. UPDATE STATE APP DENGAN DATA TERBARU
+      if (freshData) {
+        const formattedAsset = {
+          id: freshData.id,
+          kodeQr: freshData.kode_barang,
+          nama: freshData.nama_barang,
+          kategori: freshData.kategori,
+          lokasi: freshData.lokasi?.nama_lokasi || 'Tanpa Lokasi',
+          lokasiId: freshData.lokasi_id,
+          kondisi: freshData.kondisi.toLowerCase(),
+          tahun: freshData.tahun_pengadaan,
+          harga: Number(freshData.harga_perolehan || 0),
+          sumberDana: freshData.sumber_dana,
+          foto: freshData.qr_code_url || null
+        };
+
+        setAppData(prev => ({
+          ...prev,
+          inventaris: (prev.inventaris || []).map(inv => 
+            inv.id === item.id ? formattedAsset : inv
+          )
+        }));
+
+        if (typeof fetchRealtimeTransactions === 'function') {
+          await fetchRealtimeTransactions(); // Refresh dashboard & aktivitas
+        }
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        onClose();
+      }
+
+      triggerToast('✅ Status & Kondisi Aset Berhasil Diperbarui!');
+
+    } catch (err) {
+      console.error('Error Update Aset:', err);
+      triggerToast(`⚠️ Gagal memperbarui aset: ${err.message || 'Cek koneksi'}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleHapusAsetResmi = async () => {
+    if (!window.confirm(`Apakah Anda yakin ingin mengusulkan penghapusan aset "${item.nama}"? Aset akan ditandai sebagai 'DIHAPUSKAN'.`)) return;
+
+    setIsSubmitting(true);
+    try {
+      const { error } = await supabase
+        .from('inventaris')
+        .update({ kondisi: 'Dihapuskan' })
+        .eq('id', item.id);
+
+      if (error) throw error;
+
+      setAppData(prev => ({
+        ...prev,
+        inventaris: (prev.inventaris || []).map(inv => 
+          inv.id === item.id ? { ...inv, kondisi: 'dihapuskan' } : inv
+        )
+      }));
+
+      triggerToast('🗑️ Aset Berhasil Ditandai Dihapuskan!');
+      onClose();
+    } catch (err) {
+      console.error('Error Hapus Aset:', err);
+      triggerToast('❌ Gagal mengusulkan penghapusan aset.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handlePrintLabel = () => {
+    const printWindow = window.open('', '_blank', 'width=650,height=450');
+    if (!printWindow) return alert('Izinkan pop-up di browser untuk mencetak label.');
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Stiker Label Aset - ${item.kodeQr || item.kode_barang}</title>
+          <style>
+            @page { size: 85.6mm 53.9mm; margin: 0; }
+            * { box-sizing: border-box; }
+            body { 
+              font-family: 'Segoe UI', Arial, sans-serif; 
+              margin: 0; padding: 0; background-color: #ffffff;
+              display: flex; justify-content: center; align-items: center;
+              height: 100vh; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+            }
+            .credit-card-label {
+              width: 85.6mm; height: 53.9mm; padding: 3.5mm 4.5mm;
+              border: 1.5pt solid #0f172a; border-radius: 3mm;
+              display: flex; flex-direction: column; justify-content: space-between; background: #ffffff;
+            }
+            .label-header {
+              border-bottom: 1pt solid #cbd5e1; padding-bottom: 1.5mm;
+              display: flex; justify-content: space-between; align-items: center;
+            }
+            .school-name {
+              font-size: 8.5pt; font-weight: 900; color: #0f172a;
+              text-transform: uppercase; letter-spacing: 0.3pt;
+            }
+            .tag-badge {
+              font-size: 5.5pt; font-weight: 800; background: #047857;
+              color: #ffffff; padding: 1pt 4pt; border-radius: 2pt; text-transform: uppercase;
+            }
+            .label-body {
+              display: flex; gap: 3.5mm; align-items: center;
+              margin-top: 1.5mm; margin-bottom: 1.5mm;
+            }
+            .qr-section { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
+            .qr-img { width: 25mm; height: 25mm; object-fit: contain; }
+            .code-badge {
+              font-family: monospace; font-size: 6.5pt; font-weight: 800;
+              background: #f1f5f9; color: #0f172a; padding: 1pt 3pt; border-radius: 2pt; margin-top: 1.5mm;
+            }
+            .info-section { flex: 1; display: flex; flex-direction: column; gap: 1mm; overflow: hidden; }
+            .sumber-dana-title { font-size: 7.5pt; font-weight: 800; color: #64748b; text-transform: uppercase; }
+            .sumber-dana-badge {
+              font-size: 12pt; font-weight: 900; color: #0f172a;
+              border-bottom: 1pt solid #e2e8f0; padding-bottom: 1mm; margin-bottom: 1mm; letter-spacing: 0.3pt;
+            }
+            .asset-nama {
+              font-size: 9pt; font-weight: 700; color: #334155;
+              line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            }
+            .info-row { font-size: 7.5pt; color: #334155; display: flex; align-items: center; gap: 2pt; }
+            .info-label { font-weight: 600; color: #64748b; width: 14mm; }
+            .info-value { font-weight: 600; color: #0f172a; }
+            .label-footer {
+              border-top: 0.5pt dashed #cbd5e1; padding-top: 1mm;
+              font-size: 5pt; color: #94a3b8; text-align: center; font-weight: 600; text-transform: uppercase;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="credit-card-label">
+            <div class="label-header">
+              <span class="school-name">${namaSekolah}</span>
+              <span class="tag-badge">INVENTARIS</span>
+            </div>
+            <div class="label-body">
+              <div class="qr-section">
+                <img id="qrImg" src="${qrImageUrl}" class="qr-img" />
+                <span class="code-badge">${item.kodeQr || item.kode_barang}</span>
+              </div>
+              <div class="info-section">
+                <span class="sumber-dana-title">SUMBER DANA :</span>
+                <div class="sumber-dana-badge">[ ${item.sumberDana || 'SWAKELOLA'} ]</div>
+                <div class="asset-nama" title="${item.nama}">${item.nama}</div>
+                <div class="info-row"><span class="info-label">Kategori</span>: <span class="info-value">${item.kategori}</span></div>
+                <div class="info-row"><span class="info-label">Lokasi</span>: <span class="info-value">📍 ${item.lokasi}</span></div>
+                <div class="info-row"><span class="info-label">Tahun</span>: <span class="info-value">${item.tahun}</span></div>
+              </div>
+            </div>
+            <div class="label-footer">
+              ASET RESMI SEKOLAH • DILARANG MENCOPOT/MEMINDAHKAN LABEL TANPA IZIN
+            </div>
+          </div>
+          <script>
+            const img = document.getElementById('qrImg');
+            function doPrint() { window.print(); setTimeout(function() { window.close(); }, 500); }
+            if (img && img.complete) { doPrint(); } 
+            else if (img) { img.onload = doPrint; img.onerror = doPrint; } 
+            else { doPrint(); }
+          </script>
+        </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+  };
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto">
+        <div className="flex justify-between items-center border-b pb-2">
+          <h3 className="font-extrabold text-base text-slate-800">
+            {isEditing ? '✏️ Edit Kondisi & Lokasi' : 'Detail & Label QR Aset'}
+          </h3>
+          <button onClick={onClose} className="text-slate-400 font-bold text-sm">✕</button>
+        </div>
+
+        {!isEditing ? (
+          <div className="space-y-3 text-xs">
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex flex-col items-center justify-center space-y-2 text-center">
+              <div className="bg-white p-2 rounded-xl shadow-sm border border-slate-200">
+                <img src={qrImageUrl} alt={`QR ${item.kodeQr}`} className="w-32 h-32 object-contain" />
+              </div>
+              <div>
+                <span className="font-mono text-xs font-black text-slate-800 bg-slate-200 px-2.5 py-1 rounded-lg block w-fit mx-auto">
+                  {item.kodeQr || item.kode_barang}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-0.5">
+              <h4 className="font-bold text-xs text-slate-800">{item.nama}</h4>
+              <p className="text-[11px] text-slate-500 font-medium">Kategori: {item.kategori}</p>
+            </div>
+
+            {/* Tambahkan di bawah Kategori */}
+            <div className="grid grid-cols-2 gap-2 mt-2 text-[11px]">
+              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="text-[9px] text-slate-400 font-bold block uppercase">Tahun Pengadaan</span>
+                <span className="font-bold text-slate-700">{item.tahun || '-'}</span>
+              </div>
+              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="text-[9px] text-slate-400 font-bold block uppercase">Sumber Dana</span>
+                <span className="font-bold text-slate-700">{item.sumberDana || 'Tidak Diketahui'}</span>
+              </div>
+            </div>
+
+            <div className="mt-4 border-t border-slate-200 pt-3">
+              <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">
+                📜 Riwayat Perubahan
+              </h4>
+              
+              {historyList.length > 0 ? (
+                <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
+                  {historyList.map((h) => (
+                    <div key={h.id} className="p-2 bg-slate-50 rounded-lg border border-slate-100 text-[10px]">
+                      <div className="flex justify-between items-start gap-2">
+                        <span className="font-mono text-slate-500">{h.tgl_perubahan}</span>
+                        <span className="font-bold text-slate-800 text-right">
+                          {h.kondisi_sebelum || '-'} <span className="text-slate-400">→</span> {h.kondisi_sesudah || '-'}
+                        </span>
+                      </div>
+                      <p className="text-slate-500 mt-1 italic">"{h.catatan || 'Tidak ada catatan'}"</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[10px] text-slate-400 italic text-center py-2">
+                  Belum ada riwayat perubahan untuk aset ini.
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="text-[9px] text-slate-400 font-bold block uppercase">Lokasi Penempatan</span>
+                <span className="font-bold text-slate-700">📍 {item.lokasi}</span>
+              </div>
+              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="text-[9px] text-slate-400 font-bold block uppercase">Kondisi Aset</span>
+                <span className={`font-bold capitalize ${
+                  item.kondisi?.toLowerCase().includes('baik') 
+                    ? 'text-emerald-600' 
+                    : item.kondisi?.toLowerCase().includes('dihapus') 
+                    ? 'text-slate-500 line-through' 
+                    : item.kondisi?.toLowerCase().includes('ringan') || item.kondisi?.toLowerCase().includes('perbaikan')
+                    ? 'text-amber-600 font-extrabold' 
+                    : 'text-rose-600 font-extrabold'  
+                }`}>
+                  {item.kondisi}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(true)}
+                  className="py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow flex items-center justify-center gap-1"
+                >
+                  <span>✏️</span> Edit Kondisi
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintLabel}
+                  className="py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl shadow flex items-center justify-center gap-1"
+                >
+                  <span>🖨️</span> Cetak Stiker
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleHapusAsetResmi}
+                  disabled={isSubmitting}
+                  className="py-2.5 bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-1"
+                >
+                  <span>🗑️</span> Usulkan Hapus
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`py-2.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow`}
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleUpdateAset} className="space-y-3 text-xs">
+            <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-2xl text-[11px] text-amber-900 font-medium">
+              Updating untuk: <strong>{item.nama}</strong> ({item.kodeQr})
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Kondisi Barang *</label>
+              <select
+                value={kondisi}
+                onChange={(e) => setKondisi(e.target.value)}
+                className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
+              >
+                <option value="baik">🟢 Baik (Berfungsi 100%)</option>
+                <option value="rusak ringan">🟡 Rusak Ringan (Bisa Diperbaiki)</option>
+                <option value="rusak berat">🔴 Rusak Berat (Mati Total)</option>
+                <option value="dihapuskan">⚪ Dihapuskan / Mutasi</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Pindahkan Lokasi Ruangan</label>
+              <select
+                value={lokasiId}
+                onChange={(e) => setLokasiId(e.target.value)}
+                className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
+              >
+                <option value="">-- Tetap di Ruangan Saat Ini ({item.lokasi}) --</option>
+                {(appData.lokasiList || []).map((lok) => (
+                  <option key={lok.id} value={lok.id}>{lok.nama_lokasi}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Catatan Perubahan (Opsional)</label>
+              <textarea
+                rows="2"
+                placeholder="Alasan perubahan kondisi/lokasi..."
+                value={catatan}
+                onChange={(e) => setCatatan(e.target.value)}
+                className="w-full p-2 bg-slate-50 border rounded-xl text-xs text-slate-800"
+              ></textarea>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsEditing(false)}
+                className="py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded-xl"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className={`py-2.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow ${isSubmitting ? 'opacity-70 cursor-not-allowed' : ''}`}
+              >
+                {isSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export { ModalDetailAset };

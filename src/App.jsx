@@ -1,4 +1,13 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+// ============================================================
+// 📁 FILE: App.jsx
+// 📝 DESKRIPSI: Komponen utama aplikasi SATSET
+// 🔗 TERHUBUNG DENGAN: Supabase, semua View components
+// ============================================================
+
+// ============================================================
+// 🔹 1. IMPORT - Memanggil library dan file lain
+// ============================================================
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { 
   Icons, 
   SATSET_BRAND, 
@@ -9,93 +18,43 @@ import { supabase } from './lib/supabaseClient.js';
 import EksekutifView from './components/Eksekutif/EksekutifView.jsx';
 import BerandaView from './components/Dashboard/BerandaView.jsx';
 import KeuanganView from './components/Keuangan/KeuanganView.jsx';
-import InventarisView from './components/Inventaris/InventarisView.jsx';
 import SarprasView from './components/Pemeliharaan/SarprasView.jsx';
 import SetelView from './components/Pengaturan/SetelView.jsx';
 import { compressImage } from './lib/utils.js';
+import SplashScreen from './components/SplashScreen.jsx';
 
-// Helper Function: Dapatkan Rentang Tanggal Mingguan Runtut
-function getPastWeekRange(weeksAgo = 0) {
-  const now = new Date();
-  const day = now.getDay();
-  const diffToMonday = (day === 0 ? -6 : 1) - day;
-  
-  const monday = new Date(now);
-  monday.setDate(now.getDate() + diffToMonday - (weeksAgo * 7));
-  
-  const saturday = new Date(monday);
-  saturday.setDate(monday.getDate() + 5);
+// ============================================================
+// 1. IMPORT - Helper functions (dari folder helpers)
+// ============================================================
+import { getPastWeekRange, getPastMonthRange, formatRelativeTime } from './helpers/dateUtils.js';
+import { renderBadgeKondisi, formatRupiah } from './helpers/uiHelpers.jsx';
+import { saveToOfflineQueue, getOfflineQueue, clearOfflineQueue, getPendingCount } from './helpers/offlineStorage.js';
+import { formatPemasukan, formatPengeluaran, formatMutasiKas, formatAktivitasTerkini } from './helpers/transactionHelpers.js';
+import { validatePemasukan, validatePengeluaran, validateAset } from './helpers/validationHelpers.js';
+import InventarisView, { ModalDetailAset } from './components/Inventaris/InventarisView.jsx';
+import { printOfficialPdf } from './helpers/pdfGenerator.js';
 
-  return {
-    startStr: monday.toISOString().slice(0, 10),
-    endStr: saturday.toISOString().slice(0, 10),
-    label: `Minggu (${monday.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })} - ${saturday.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })})`
-  };
-}
+// ============================================================
+// 🔹 2. HELPER FUNCTIONS - Fungsi pembantu (di luar komponen)
+// ============================================================
 
-// Helper Function: Dapatkan Rentang Tanggal Bulanan Runtut
-function getPastMonthRange(monthsAgo = 0) {
-  const now = new Date();
-  const targetDate = new Date(now.getFullYear(), now.getMonth() - monthsAgo, 1);
-  const year = targetDate.getFullYear();
-  const month = targetDate.getMonth();
-  
-  const firstDay = new Date(year, month, 1);
-  const lastDay = new Date(year, month + 1, 0);
-
-  return {
-    startStr: firstDay.toISOString().slice(0, 10),
-    endStr: lastDay.toISOString().slice(0, 10),
-    label: targetDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
-  };
-}
-
-const renderBadgeKondisi = (kondisiRaw) => {
-  const k = (kondisiRaw || '').toLowerCase();
-
-  if (k.includes('baik')) {
-    return (
-      <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-md text-[9px] font-extrabold uppercase">
-        🟢 BAIK
-      </span>
-    );
-  }
-  if (k.includes('ringan') || k.includes('perbaikan')) {
-    return (
-      <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded-md text-[9px] font-extrabold uppercase">
-        🟡 RUSAK RINGAN
-      </span>
-    );
-  }
-  if (k.includes('berat') || k.includes('rusak')) {
-    return (
-      <span className="px-2 py-0.5 bg-rose-100 text-rose-800 rounded-md text-[9px] font-extrabold uppercase">
-        🔴 RUSAK BERAT
-      </span>
-    );
-  }
-  return (
-    <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md text-[9px] font-extrabold uppercase">
-      {kondisiRaw}
-    </span>
-  );
-};
-
+// ============================================================
+// 🔹 3. KOMPONEN UTAMA - export default function App()
+// ============================================================
 export default function App() {
+  // ==========================================================
+  // 🔸 3a. STATE DECLARATION - Semua state disimpan di sini
+  // ==========================================================
+
+  // 💡 Splash screen (layar pembuka)
   const [showSplash, setShowSplash] = useState(true);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setShowSplash(false);
-    }, 2500);
-
-    return () => clearTimeout(timer);
-  }, []);
-
+  // 💡 Peran user (admin, kepala_sekolah, bendahara)
   const [role, setRole] = useState(() => {
     return localStorage.getItem('satset_user_role') || 'kepala_sekolah';
   });
 
+  // 💡 PIN konfigurasi untuk setiap role
   const [pinConfig] = useState(() => {
     const savedPin = localStorage.getItem('satset_pin_config');
     return savedPin ? JSON.parse(savedPin) : {
@@ -105,142 +64,152 @@ export default function App() {
     };
   });
 
-  // 💡 PERBAIKAN 1: Simpan & Baca activeTab dari LocalStorage
+  // 💡 Tab aktif (halaman yang ditampilkan)
   const [activeTab, setActiveTab] = useState(() => {
     return localStorage.getItem('satset_active_tab') || 'dashboard';
-  }); 
+  });
 
+  // 💡 Data utama aplikasi (semua data disimpan di sini)
   const [appData, setAppData] = useState(initialData);
+
+  // 💡 Toast notification (pesan popup)
   const [showToast, setShowToast] = useState('');
 
-  const triggerToast = (msg) => {
-    setShowToast(msg);
-    setTimeout(() => setShowToast(''), 3500);
-  };
+  // 💡 Loading states (indikator proses)
+  const [loading, setLoading] = useState({
+    transactions: false,
+    inventaris: false,
+    sarpras: false,
+    sync: false
+  });
 
-  const canAccessTab = (tabId, userRole) => {
-    if (userRole === 'admin') return true;
-
-    if (userRole === 'kepala_sekolah' || userRole === 'bendahara' || userRole === 'piket') {
-      if (tabId === 'keuangan' || tabId === 'pengaturan') return false;
-    }
-
-    return true;
-  };
-
-  const changeTab = (tabId) => {
-    setActiveTab(tabId);
-    localStorage.setItem('satset_active_tab', tabId);
-    window.history.pushState({ tab: tabId }, '', `#${tabId}`);
-  };
-
-  const handleTabClick = (tabId) => {
-    const isAllowed = canAccessTab(tabId, role);
-    
-    if (isAllowed) {
-      changeTab(tabId);
-    } else {
-      const roleNama = role.replace('_', ' ').toUpperCase();
-      triggerToast(`🔒 Akses Dibatasi: Menu ${tabId.toUpperCase()} khusus Administrator. (Mode: ${roleNama})`);
-    }
-  };
-
-  const handleSwitchRoleWithPin = (targetRole, inputPin) => {
-    const validPin = pinConfig[targetRole];
-
-    if (inputPin === validPin) {
-      setRole(targetRole);
-      localStorage.setItem('satset_user_role', targetRole);
-      changeTab('dashboard');
-      triggerToast(`✅ Akses Berhasil! Mode diubah ke ${targetRole.replace('_', ' ').toUpperCase()}`);
-      return true;
-    } else {
-      triggerToast('❌ PIN Akses Salah! Silakan coba lagi.');
-      return false;
-    }
-  };
-
+  // 💡 Referensi untuk back button (double tap exit)
   const lastBackPressTime = useRef(0);
+
+  // 💡 Accordion state (untuk menu expand di SetelView)
   const [openAccordion, setOpenAccordion] = useState(null);
 
-  const [keuanganSubTab, setKeuanganSubTab] = useState('transaksi'); 
-  const [invSubTab, setInvSubTab] = useState('daftar'); 
-  const [sarprasSubTab, setSarprasSubTab] = useState('aktif'); 
+  // 💡 Sub-tab states
+  const [keuanganSubTab, setKeuanganSubTab] = useState('transaksi');
+  const [invSubTab, setInvSubTab] = useState('daftar');
+  const [sarprasSubTab, setSarprasSubTab] = useState('aktif');
 
+  // 💡 Modal visibility states
   const [showQuickScanModal, setShowQuickScanModal] = useState(false);
   const [showAboutModal, setShowAboutModal] = useState(false);
+  const [showTransactionModal, setShowTransactionModal] = useState(false);
+  const [showTambahAsetModal, setShowTambahAsetModal] = useState(false);
+  const [showMutasiModal, setShowMutasiModal] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(null);
+  const [showSwitchRoleModal, setShowSwitchRoleModal] = useState(false);
+  const [showBuatWoModal, setShowBuatWoModal] = useState(false);
 
-  const [keuanganSegment, setKeuanganSegment] = useState('mingguan'); 
+  // 💡 Keuangan filter states
+  const [keuanganSegment, setKeuanganSegment] = useState('mingguan');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
   const [selectedMonthYear, setSelectedMonthYear] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
-  
-  const [keuanganViewMode, setKeuanganViewMode] = useState('master'); 
+  const [keuanganViewMode, setKeuanganViewMode] = useState('master');
   const [selectedReportCard, setSelectedReportCard] = useState(null);
-  const [detailFilterKas, setDetailFilterKas] = useState('semua'); 
-  const [showOfficialPdfModal, setShowOfficialPdfModal] = useState(false);
+  const [detailFilterKas, setDetailFilterKas] = useState('semua');
 
-  const [sarprasSegment, setSarprasSegment] = useState('bulanan'); 
-  const [sarprasViewMode, setSarprasViewMode] = useState('master'); 
+  // 💡 Sarpras filter states
+  const [sarprasSegment, setSarprasSegment] = useState('bulanan');
+  const [sarprasViewMode, setSarprasViewMode] = useState('master');
   const [selectedSarprasReportCard, setSelectedSarprasReportCard] = useState(null);
-  const [showSarprasPdfModal, setShowSarprasPdfModal] = useState(false);
+  const [filterWoStatus, setFilterWoStatus] = useState('semua');
 
-  const [invSegment, setInvSegment] = useState('semesteran'); 
-  const [invViewMode, setInvViewMode] = useState('master'); 
+  // 💡 Inventaris filter states
+  const [invSegment, setInvSegment] = useState('semesteran');
+  const [invViewMode, setInvViewMode] = useState('master');
   const [selectedInvReportCard, setSelectedInvReportCard] = useState(null);
-  const [showInvPdfModal, setShowInvPdfModal] = useState(false);
-
   const [filterLokasi, setFilterLokasi] = useState('semua');
   const [filterKondisi, setFilterKondisi] = useState('semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDetailItem, setSelectedDetailItem] = useState(null);
   const [visibleAssetCount, setVisibleAssetCount] = useState(10);
 
-  const [filterWoStatus, setFilterWoStatus] = useState('semua');
-  const [showBuatWoModal, setShowBuatWoModal] = useState(false);
-  const [selectedWoForStatusCustom, setSelectedWoForStatusCustom] = useState(null);
-  const [selectedWoForSelesai, setSelectedWoForSelesai] = useState(null);
-
-  const [currentThemeKey, setCurrentThemeKey] = useState(() => {
-    return localStorage.getItem('satset_theme_preset') || 'emerald';
-  });
-
-  const activeTheme = useMemo(() => {
-    return themePresets[currentThemeKey] || themePresets.emerald;
-  }, [currentThemeKey]);
-
-  const handleThemeChange = (themeKey) => {
-    setCurrentThemeKey(themeKey);
-    localStorage.setItem('satset_theme_preset', themeKey);
-    triggerToast(`🎨 Tema Berhasil Diubah ke: ${themePresets[themeKey].nama}`);
-  };
-
+  // 💡 Master data states
   const [newReqNama, setNewReqNama] = useState('');
   const [newReqJabatan, setNewReqJabatan] = useState('');
   const [newReqKontak, setNewReqKontak] = useState('');
   const [newKatNama, setNewKatNama] = useState('');
-
-  const [showTransactionModal, setShowTransactionModal] = useState(false);
-  const [showTambahAsetModal, setShowTambahAsetModal] = useState(false);
-  const [showMutasiModal, setShowMutasiModal] = useState(false);
-  const [showQrModal, setShowQrModal] = useState(null);
-  const [showSwitchRoleModal, setShowSwitchRoleModal] = useState(false);
   const [kasList, setKasList] = useState([]);
-  
-  // Synchronize / Fetch data Kas dari Supabase saat load & tiap transaksi baru
+  const [kategoriPengeluaranList, setKategoriPengeluaranList] = useState([]);
+
+  // 💡 Selected WO states
+  const [selectedWoForStatusCustom, setSelectedWoForStatusCustom] = useState(null);
+  const [selectedWoForSelesai, setSelectedWoForSelesai] = useState(null);
+
+  // 💡 Theme state
+  const [currentThemeKey, setCurrentThemeKey] = useState(() => {
+    return localStorage.getItem('satset_theme_preset') || 'emerald';
+  });
+
+  // 💡 Compute active theme
+  const activeTheme = useMemo(() => {
+    return themePresets[currentThemeKey] || themePresets.emerald;
+  }, [currentThemeKey]);
+
+    // ==========================================================
+  // 🔸 3j. MODAL CONTROLLER
+  // ==========================================================
+
+  // 💡 Cek apakah ada modal terbuka
+  const isAnyModalOpen = useMemo(() => {
+    return showTransactionModal || showTambahAsetModal || showMutasiModal || !!selectedDetailItem ||
+      showBuatWoModal || !!selectedWoForSelesai || !!selectedWoForStatusCustom || !!showQrModal ||
+      showQuickScanModal || showAboutModal;
+  }, [
+    showTransactionModal, showTambahAsetModal, showMutasiModal, selectedDetailItem,
+    showBuatWoModal, selectedWoForSelesai, selectedWoForStatusCustom, showQrModal,
+    showQuickScanModal, showAboutModal
+  ]);
+
+  // 💡 FUNGSI: Tutup semua modal
+  const closeAllModals = () => {
+    setShowTransactionModal(false);
+    setShowTambahAsetModal(false);
+    setShowMutasiModal(false);
+    setSelectedDetailItem(null);
+    setShowBuatWoModal(false);
+    setSelectedWoForSelesai(null);
+    setSelectedWoForStatusCustom(null);
+    setShowQrModal(null);
+    setShowQuickScanModal(false);
+    setShowAboutModal(false);
+  };
+
+  // ==========================================================
+  // 🔸 3b. useEffect - Efek samping (fetch data, simpan, dll)
+  // ==========================================================
+
+  // 💡 EFFECT 1: Splash screen - tampilkan 2.5 detik
   useEffect(() => {
-    async function fetchKasData() {
-      const { data, error } = await supabase.from('kas').select('*');
-      if (!error && data) {
-        setKasList(data);
-      }
+    const timer = setTimeout(() => {
+      setShowSplash(false);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // ✅ useEffect terpisah untuk saldo kas
+  useEffect(() => {
+    fetchSaldoKas();
+  }, [appData.transaksi]); // ✅ Jalan setiap kali transaksi berubah
+
+  // 💡 EFFECT 3: Ambil data kategori pengeluaran
+  useEffect(() => {
+    async function fetchKategoriOut() {
+      const { data } = await supabase.from('kategori_pengeluaran').select('*');
+      if (data) setKategoriPengeluaranList(data);
     }
-    fetchKasData();
-  }, [appData.transaksi]); // Otomatis refresh jika ada transaksi baru
-  
+    fetchKategoriOut();
+  }, []);
+
+  // 💡 EFFECT 4: Ambil data lokasi master
   useEffect(() => {
     async function fetchLokasiMaster() {
       const { data } = await supabase.from('lokasi').select('*');
@@ -251,6 +220,7 @@ export default function App() {
     fetchLokasiMaster();
   }, []);
 
+  // 💡 EFFECT 5: Ambil data inventaris dari Supabase
   useEffect(() => {
     async function fetchInventarisData() {
       const { data, error } = await supabase
@@ -273,43 +243,22 @@ export default function App() {
         setAppData(prev => ({ ...prev, inventaris: formatted }));
       }
     }
-
     fetchInventarisData();
   }, []);
 
-  const isAnyModalOpen = useMemo(() => {
-    return showTransactionModal || showTambahAsetModal || showMutasiModal || !!selectedDetailItem || 
-          showBuatWoModal || !!selectedWoForSelesai || !!selectedWoForStatusCustom || !!showQrModal || 
-          showOfficialPdfModal || showSarprasPdfModal || showInvPdfModal || showQuickScanModal || showAboutModal;
-  }, [showTransactionModal, showTambahAsetModal, showMutasiModal, selectedDetailItem, showBuatWoModal, selectedWoForSelesai, selectedWoForStatusCustom, showQrModal, showOfficialPdfModal, showSarprasPdfModal, showInvPdfModal, showQuickScanModal, showAboutModal]);
-
-  const closeAllModals = () => {
-    setShowTransactionModal(false);
-    setShowTambahAsetModal(false);
-    setShowMutasiModal(false);
-    setSelectedDetailItem(null);
-    setShowBuatWoModal(false);
-    setSelectedWoForSelesai(null);
-    setSelectedWoForStatusCustom(null);
-    setShowQrModal(null);
-    setShowOfficialPdfModal(false);
-    setShowSarprasPdfModal(false);
-    setShowInvPdfModal(false);
-    setShowQuickScanModal(false);
-    setShowAboutModal(false);
-  };
-
-  // 💡 PERBAIKAN 2: Penanganan Tombol Back HP & State Navigasi
+  // 💡 EFFECT 6: Handle back button (popstate)
   useEffect(() => {
     window.history.pushState({ tab: activeTab }, '', `#${activeTab}`);
 
     const handlePopState = (event) => {
+      // Jika modal terbuka, tutup modal
       if (isAnyModalOpen) {
         closeAllModals();
         window.history.pushState({ tab: activeTab }, '', `#${activeTab}`);
         return;
       }
 
+      // Jika di detail view, kembali ke master
       if (keuanganSubTab === 'rekap' && keuanganViewMode === 'detail') {
         setKeuanganViewMode('master');
         setSelectedReportCard(null);
@@ -328,16 +277,21 @@ export default function App() {
         return;
       }
 
+      // Navigasi ke tab sebelumnya
       if (event.state && event.state.tab) {
         setActiveTab(event.state.tab);
         localStorage.setItem('satset_active_tab', event.state.tab);
         return;
       }
 
+      // Jika di dashboard, double back untuk exit
       if (activeTab === 'dashboard') {
         const now = Date.now();
         if (now - lastBackPressTime.current < 2000) {
-          // Exit
+          // Exit app (di PWA, window.close() bisa digunakan)
+          if (window.confirm('Yakin ingin keluar dari aplikasi?')) {
+            window.close();
+          }
         } else {
           lastBackPressTime.current = now;
           triggerToast('⚠️ Tekan sekali lagi tombol Back untuk keluar');
@@ -352,219 +306,362 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [activeTab, isAnyModalOpen, keuanganSubTab, keuanganViewMode, sarprasSubTab, sarprasViewMode, invSubTab, invViewMode]);
 
-  const handleExportBackup = () => {
-    try {
-      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appData, null, 2));
-      const downloadAnchor = document.createElement('a');
-      const dateStr = new Date().toISOString().slice(0, 10);
-      downloadAnchor.setAttribute("href", dataStr);
-      downloadAnchor.setAttribute("download", `SATSET_Backup_${dateStr}.json`);
-      document.body.appendChild(downloadAnchor);
-      downloadAnchor.click();
-      downloadAnchor.remove();
-      triggerToast('📥 Cadangan Data Berhasil Diunduh!');
-    } catch (err) {
-      triggerToast('❌ Gagal mengunduh file cadangan data.');
+  // ==========================================================
+  // 🔸 3c. FUNGSI NAVIGASI & UTILITY
+  // ==========================================================
+
+  // 💡 Fungsi: Tampilkan toast notification
+  const triggerToast = (msg) => {
+    setShowToast(msg);
+    setTimeout(() => setShowToast(''), 3500);
+  };
+
+  // 💡 Fungsi: Cek akses tab berdasarkan role
+  const canAccessTab = (tabId, userRole) => {
+    if (userRole === 'admin') return true;
+    if (userRole === 'kepala_sekolah' || userRole === 'bendahara' || userRole === 'piket') {
+      if (tabId === 'keuangan' || tabId === 'pengaturan') return false;
+    }
+    return true;
+  };
+
+  // 💡 Fungsi: Pindah tab dan simpan ke localStorage
+  const changeTab = (tabId) => {
+    setActiveTab(tabId);
+    localStorage.setItem('satset_active_tab', tabId);
+    window.history.pushState({ tab: tabId }, '', `#${tabId}`);
+  };
+
+  // 💡 Fungsi: Handler klik tab dengan pengecekan akses
+  const handleTabClick = (tabId) => {
+    const isAllowed = canAccessTab(tabId, role);
+    if (isAllowed) {
+      changeTab(tabId);
+    } else {
+      triggerToast(`🔒 Akses Dibatasi: Menu ${tabId.toUpperCase()} khusus Administrator.`);
     }
   };
 
-  const handleImportRestore = (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
+  // 💡 Fungsi: Ganti role dengan PIN
+  const handleSwitchRoleWithPin = (targetRole, inputPin) => {
+    const validPin = pinConfig[targetRole];
+    if (inputPin === validPin) {
+      setRole(targetRole);
+      localStorage.setItem('satset_user_role', targetRole);
+      changeTab('dashboard');
+      triggerToast(`✅ Akses Berhasil! Mode diubah ke ${targetRole.replace('_', ' ').toUpperCase()}`);
+      return true;
+    } else {
+      triggerToast('❌ PIN Akses Salah! Silakan coba lagi.');
+      return false;
+    }
+  };
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const parsed = JSON.parse(event.target.result);
-        if (parsed && parsed.pengaturan && parsed.kas && parsed.inventaris) {
-          setAppData(parsed);
-          triggerToast('📤 Data Berhasil Dipulihkan dari File!');
-        } else {
-          triggerToast('⚠️ File JSON tidak valid / format tidak sesuai.');
-        }
-      } catch (err) {
-        triggerToast('❌ Gagal membaca file JSON. Pastikan file valid.');
+  // 💡 Fungsi: Toggle accordion
+  const toggleAccordion = (key) => {
+    setOpenAccordion(prev => prev === key ? null : key);
+  };
+
+  // ==========================================================
+  // 🔸 3d. FUNGSI CRUD - FETCH DATA DARI SUPABASE
+  // ==========================================================
+  // 💡 FUNGSI BARU: Ambil data transaksi real-time dari mutasi_kas
+  // (Gantikan fungsi lama yang memanggil pemasukan/pengeluaran)
+  const fetchRealtimeTransactions = useCallback(async () => {
+    setLoading(prev => ({ ...prev, transactions: true }));
+    try {
+      // 1. Ambil saldo kas
+      const { data: kasData } = await supabase.from('kas').select('*');
+      let opsSaldo = 0;
+      let infakSaldo = 0;
+      if (kasData) {
+        opsSaldo = Number(kasData.find(k => k.kode_kas === 'KAS-OPS')?.saldo || 0);
+        infakSaldo = Number(kasData.find(k => k.kode_kas === 'KAS-INFAK')?.saldo || 0);
       }
-    };
-    reader.readAsText(file, "UTF-8");
-    e.target.value = '';
-  };
 
-  const counts = useMemo(() => {
-    const inv = appData.inventaris || [];
-    const wo = appData.pemeliharaan || [];
-    return {
-      totalAset: inv.length,
-      baik: inv.filter(i => i.kondisi === 'baik').length,
-      rusak: inv.filter(i => i.kondisi === 'rusak').length,
-      perbaikan: inv.filter(i => i.kondisi === 'perbaikan').length,
-      woBaru: wo.filter(w => w.status === 'baru').length,
-      woDiproses: wo.filter(w => w.status === 'diproses').length,
-      woSelesai: wo.filter(w => w.status === 'selesai').length
-    };
-  }, [appData]);
+      // 2. Ambil log mutasi
+      const { data: mutasiData, error } = await supabase
+        .from('mutasi_kas')
+        .select('*, kas(nama_kas, kode_kas)')
+        .order('tanggal', { ascending: false });
 
-  const handleAddRequester = (e) => {
-    e.preventDefault();
-    if (!newReqNama || !newReqJabatan) return triggerToast('Isi nama dan jabatan pemohon!');
+      if (error) throw error;
 
-    const newReq = {
-      id: `req-${Date.now()}`,
-      nama: newReqNama,
-      jabatan: newReqJabatan,
-      kontak: newReqKontak || '-'
-    };
+      // Format data (Pastikan tidak ada data kosong)
+      const formattedTrx = (mutasiData || [])
+        .filter(m => m.keterangan && m.keterangan.trim() !== '')
+        .map(m => ({
+          id: m.id,
+          no: `REF-${m.id.slice(0, 8)}`,
+          tipe: m.jenis_mutasi === 'MASUK' ? 'penerimaan' : 'pengeluaran',
+          sumber: m.kas?.nama_kas || 'Kas',
+          nominal: Number(m.jumlah),
+          tgl: new Date(m.tanggal).toISOString().slice(0, 10),
+          ket: m.keterangan,
+          detailKas: m.kas?.kode_kas === 'KAS-INFAK' ? 'Kas Infak' : 'Kas Operasional',
+          referensi_id: m.referensi_id || null 
+        }));
 
-    setAppData(prev => ({
-      ...prev,
-      requesterList: [...prev.requesterList, newReq]
-    }));
+      // ==========================================================
+      // --- TAMBAHKAN KODE INI (Langkah 2: Ambil Aktivitas) ---
+      // ==========================================================
+      const { data: aktivitasData, error: aktivitasErr } = await supabase
+        .from('aktivitas')
+        .select('*')
+        .order('waktu', { ascending: false })
+        .limit(15); // Ambil 15 aktivitas terbaru
 
-    setNewReqNama('');
-    setNewReqJabatan('');
-    setNewReqKontak('');
-    triggerToast(`👤 Pemohon Baru (${newReqNama}) Berhasil Ditambahkan!`);
-  };
+      let formattedAktivitas = [];
+      if (!aktivitasErr && aktivitasData) {
+        formattedAktivitas = aktivitasData.map(a => ({
+          id: a.id,
+          jenis: a.jenis,
+          ikon: a.ikon,
+          judul: a.judul,
+          deskripsi: a.deskripsi,
+          waktu: formatRelativeTime(a.waktu) // Memanggil helper dari dateUtils.js
+        }));
+      }
+      // ==========================================================
 
-  const handleDeleteRequester = (id, nama) => {
-    setAppData(prev => ({
-      ...prev,
-      requesterList: prev.requesterList.filter(r => r.id !== id)
-    }));
-    triggerToast(`🗑️ Data Pemohon (${nama}) Berhasil Dihapus.`);
-  };
+      // 3. Update state utama (Gabungkan transaksi, kas, dan aktivitas)
+      setAppData(prev => ({
+        ...prev,
+        transaksi: formattedTrx,
+        kas: { operasional: opsSaldo, infak: infakSaldo },
+        aktivitasTerkini: formattedAktivitas // <--- Tambahkan ini!
+      }));
 
-  const handleAddKategori = (e) => {
-    e.preventDefault();
-    if (!newKatNama.trim()) return triggerToast('Ketikkan nama kategori aset!');
-    if (appData.kategoriAsetList.includes(newKatNama.trim())) return triggerToast('Kategori sudah ada!');
+    } catch (err) {
+      console.error('Error fetching realtime transactions:', err);
+    } finally {
+      setLoading(prev => ({ ...prev, transactions: false }));
+    }
+  }, []);
 
-    setAppData(prev => ({
-      ...prev,
-      kategoriAsetList: [...prev.kategoriAsetList, newKatNama.trim()]
-    }));
+  // 💡 FUNGSI: Ambil saldo kas dari Supabase
+  const fetchSaldoKas = useCallback(async () => {
+    try {
+      const { data, error } = await supabase.from('kas').select('*');
+      if (!error && data) {
+        // ✅ Hanya update jika data berubah
+        setAppData(prev => {
+          const ops = data.find(k => k.kode_kas === 'KAS-OPS')?.saldo || 0;
+          const infak = data.find(k => k.kode_kas === 'KAS-INFAK')?.saldo || 0;
+          // Cek apakah benar-benar berubah
+          if (prev.kas?.operasional === ops && prev.kas?.infak === infak) {
+            return prev; // Tidak berubah, skip update
+          }
+          return { ...prev, kas: { operasional: ops, infak: infak } };
+        });
+        setKasList(data);
+      }
+    } catch (err) {
+      console.error('Error fetch saldo kas:', err);
+    }
+  }, []);
 
-    setNewKatNama('');
-    triggerToast(`🏷️ Kategori Aset (${newKatNama.trim()}) Berhasil Ditambahkan!`);
-  };
+  // 💡 FUNGSI: Ambil data kas (digunakan di useEffect)
+  const fetchKasData = useCallback(async () => {
+    const { data, error } = await supabase.from('kas').select('*');
+    if (!error && data) {
+      setKasList(data);
+    }
+  }, []);
 
-  const handleDeleteKategori = (katNama) => {
-    setAppData(prev => ({
-      ...prev,
-      kategoriAsetList: prev.kategoriAsetList.filter(k => k !== katNama)
-    }));
-    triggerToast(`🗑️ Kategori (${katNama}) Berhasil Dihapus.`);
-  };
+  // Panggil fetch data di awal
+  useEffect(() => {
+    fetchRealtimeTransactions();
+    fetchKasData();
+  }, []);
 
-  // Ganti fungsi handleSaveTransaction di App.jsx dengan versi ini:
-  const handleSaveTransaction = async (trxPayload) => {
+  // ==========================================================
+  // 🔸 3e. FUNGSI CRUD - HANDLE SAVE (Create/Update)
+  // ==========================================================
+
+  // 💡 FUNGSI: Simpan transaksi (pemasukan/pengeluaran) - VERSI MUTASI_KAS + AKTIVITAS DB
+  const handleSaveTransaction = useCallback(async (trxPayload) => {
     const timestamp = Date.now();
+    const nominalIn = parseFloat(trxPayload.nominal) || 0;
+    const totalNum = parseFloat(trxPayload.totalNominal || trxPayload.nominal) || 0;
+    const tglHariIni = trxPayload.tanggal || new Date().toISOString().slice(0, 10);
+
+    // 🔄 OFFLINE MODE: Jika tidak ada internet, simpan ke queue (Sesuai kode asli Anda)
+    if (!navigator.onLine) {
+      const isPenerimaan = trxPayload.tipe === 'penerimaan';
+      const payloadOffline = isPenerimaan ? {
+        no_referensi: `IN-OFFLINE-${timestamp.toString().slice(-4)}`,
+        tanggal: tglHariIni,
+        jumlah_total: nominalIn,
+        keterangan: trxPayload.uraian || trxPayload.sumberDana
+      } : {
+        no_kwitansi: `OUT-OFFLINE-${timestamp.toString().slice(-4)}`,
+        tanggal: tglHariIni,
+        jumlah: totalNum,
+        penerima_manfaat: trxPayload.supplier || 'Penyedia / Vendor',
+        keterangan: trxPayload.uraian || 'Pengeluaran Offline'
+      };
+
+      saveToOfflineQueue(trxPayload.tipe, payloadOffline);
+
+      const newTrxLocal = {
+        id: `offline-${timestamp}`,
+        no: isPenerimaan ? payloadOffline.no_referensi : payloadOffline.no_kwitansi,
+        tgl: tglHariIni,
+        tipe: trxPayload.tipe,
+        nominal: isPenerimaan ? payloadOffline.jumlah_total : payloadOffline.jumlah,
+        ket: `${payloadOffline.keterangan} (⏳ Menunggu Sync)`,
+        detailKas: trxPayload.kasSumber || 'Kas Operasional'
+      };
+
+      setAppData(prev => ({ ...prev, transaksi: [newTrxLocal, ...prev.transaksi] }));
+      triggerToast('📦 Sinyal offline! Transaksi tersimpan & akan diunggah otomatis.');
+      changeTab('keuangan');
+      setShowTransactionModal(false);
+      return;
+    }
+
+    // 🌐 ONLINE MODE: Simpan ke Supabase
+    setLoading(prev => ({ ...prev, transactions: true }));
 
     try {
-      // 1. Ambil data Kas dari Supabase (Kas Operasional & Kas Infak)
-      const { data: kasList, error: kasErr } = await supabase.from('kas').select('id, kode_kas, nama_kas');
-      if (kasErr) throw kasErr;
+      // Ambil data kas
+      const { data: kasList, error: kasErr } = await supabase
+        .from('kas')
+        .select('id, kode_kas, nama_kas');
 
+      if (kasErr) throw kasErr;
       if (!kasList || kasList.length === 0) {
-        triggerToast('❌ Tabel Kas masih kosong di Supabase!');
+        triggerToast('❌ Tabel Kas masih kosong!');
         return;
       }
 
-      const kasOps = kasList.find(k => k.kode_kas === 'KAS-OPS' || k.nama_kas === 'Kas Operasional') || kasList[0];
-      const kasInfak = kasList.find(k => k.kode_kas === 'KAS-INFAK' || k.nama_kas === 'Kas Infak') || (kasList[1] || kasList[0]);
+      const kasOps = kasList.find(k => k.kode_kas === 'KAS-OPS') || kasList[0];
+      const kasInfak = kasList.find(k => k.kode_kas === 'KAS-INFAK') || (kasList[1] || kasList[0]);
 
+      // ==========================================
+      // PEMASUKAN (PENERIMAAN)
+      // ==========================================
       if (trxPayload.tipe === 'penerimaan') {
-        const nominalNum = parseFloat(trxPayload.nominal) || 0;
-        if (nominalNum <= 0) return triggerToast('Nominal penerimaan harus valid');
+        if (nominalIn <= 0) return triggerToast('Nominal pemasukan harus valid');
 
-        const { data: asalList, error: asalErr } = await supabase
-          .from('asal_penerimaan')
-          .select('id, nama_sumber, kategori, is_split_auto');
-
-        if (asalErr) throw asalErr;
-
-        let asalId = null;
-
-        // Pemetaan presisi ke 4 Data Master
-        if (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak") {
-          const matched = asalList?.find(a => a.kategori === 'infak_jumat' || a.is_split_auto === true);
-          asalId = matched?.id;
-        } else if (trxPayload.sumberDana === "Dana BOS") {
-          const matched = asalList?.find(a => a.kategori === 'bos');
-          asalId = matched?.id;
-        } else if (trxPayload.sumberDana === "Denda Siswa") {
-          const matched = asalList?.find(a => a.kategori === 'denda_siswa');
-          asalId = matched?.id;
-        } else {
-          const matched = asalList?.find(a => a.kategori === 'lainnya');
-          asalId = matched?.id || asalList?.[0]?.id;
-        }
-
-        // Tentukan Kas ID yang sah (UUID dari tabel kas)
-        const targetKasId = (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak") 
-          ? kasInfak.id 
-          : kasOps.id;
-
-        const noRef = `IN-${timestamp.toString().slice(-6)}`;
         const sumberNama = trxPayload.sumberDana || 'Penerimaan';
         const uraianClean = (trxPayload.uraian || '').trim();
-        const deskripsiFinal = uraianClean 
-          ? `${sumberNama} - ${uraianClean}` 
-          : sumberNama;
+        const deskripsiFinal = uraianClean ? `${sumberNama} - ${uraianClean}` : sumberNama;
+        const newReferensiId = `REF-${timestamp}`;
 
+        let dataToInsert = [];
+
+        // LOGIKA SPLIT: Jika sumber dana adalah Infak
+        if (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak") {
+          const infakAmount = Math.round(nominalIn * 0.7);
+          const opsAmount = nominalIn - infakAmount;
+
+          dataToInsert = [
+            {
+              tanggal: tglHariIni,
+              kas_id: kasInfak.id,
+              jenis_mutasi: 'MASUK',
+              jumlah: infakAmount,
+              keterangan: `${deskripsiFinal} (70% Infak)`,
+              referensi_id: newReferensiId
+            },
+            {
+              tanggal: tglHariIni,
+              kas_id: kasOps.id,
+              jenis_mutasi: 'MASUK',
+              jumlah: opsAmount,
+              keterangan: `${deskripsiFinal} (30% Ops)`,
+              referensi_id: newReferensiId
+            }
+          ];
+        } else {
+          dataToInsert = [{
+            tanggal: tglHariIni,
+            kas_id: kasOps.id,
+            jenis_mutasi: 'MASUK',
+            jumlah: nominalIn,
+            keterangan: deskripsiFinal,
+            referensi_id: null
+          }];
+        }
+
+        // 🟢 INSERT KE MUTASI_KAS
         const { error: inErr } = await supabase
-          .from('pemasukan')
-          .insert([{
-            no_referensi: noRef,
-            tanggal: trxPayload.tanggal,
-            asal_penerimaan_id: asalId,
-            kas_id: targetKasId, // Mengirim UUID 7d2bf98c... atau d311a452...
-            jumlah_total: nominalNum,
-            keterangan: deskripsiFinal
-          }]);
+          .from('mutasi_kas')
+          .insert(dataToInsert);
 
         if (inErr) throw inErr;
 
-        if (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak") {
-          triggerToast('✅ Pemasukan Infak tersimpan ke Kas Infak!');
-        } else {
-          triggerToast(`✅ Pemasukan ${trxPayload.sumberDana} tersimpan ke Kas Operasional.`);
-        }
+        // 🟢 SIMPAN AKTIVITAS KE SUPABASE (Agar tahan refresh)
+        const aktivitasPayloadIn = {
+          jenis: 'keuangan',
+          ikon: '💰',
+          judul: 'Pemasukan Baru',
+          deskripsi: `${sumberNama} - Rp ${nominalIn.toLocaleString('id-ID')}`
+        };
+        await supabase.from('aktivitas').insert([aktivitasPayloadIn]);
 
+        triggerToast(
+          (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak")
+            ? '✅ Pemasukan Infak tersimpan (Otomatis Split)'
+            : `✅ Pemasukan ${trxPayload.sumberDana} tersimpan.`
+        );
+
+      // ==========================================
+      // PENGELUARAN
+      // ==========================================
       } else {
-        // LOGIKA PENGELUARAN
-        const totalNum = parseFloat(trxPayload.totalNominal) || 0;
         if (totalNum <= 0) return triggerToast('Total pengeluaran harus valid');
 
         const targetKas = trxPayload.kasSumber === 'Kas Infak' ? kasInfak : kasOps;
-        const noKwitansi = `OUT-${timestamp.toString().slice(-6)}`;
+        const uraianCleanOut = (trxPayload.uraian || '').trim();
+        const deskripsiFinalOut = uraianCleanOut || `Pengeluaran ${trxPayload.jenisPengeluaran || 'Umum'}`;
 
+        // 🟢 INSERT KE MUTASI_KAS
         const { error: outErr } = await supabase
-          .from('pengeluaran')
+          .from('mutasi_kas')
           .insert([{
-            no_kwitansi: noKwitansi,
-            tanggal: trxPayload.tanggal,
-            kas_id: targetKas?.id,
+            tanggal: tglHariIni,
+            kas_id: targetKas.id,
+            jenis_mutasi: 'KELUAR',
             jumlah: totalNum,
-            penerima_manfaat: trxPayload.supplier || 'Penyedia / Vendor',
-            keterangan: trxPayload.uraian || `Pengeluaran ${trxPayload.jenisPengeluaran}`
+            keterangan: deskripsiFinalOut,
+            referensi_id: null
           }]);
 
         if (outErr) throw outErr;
-        triggerToast('✅ Pengeluaran berhasil dicatat ke Supabase!');
+
+        // 🟢 SIMPAN AKTIVITAS KE SUPABASE (Agar tahan refresh)
+        const aktivitasPayloadOut = {
+          jenis: 'keuangan',
+          ikon: '💸',
+          judul: 'Pengeluaran Baru',
+          deskripsi: `${deskripsiFinalOut} - Rp ${totalNum.toLocaleString('id-ID')}`
+        };
+        await supabase.from('aktivitas').insert([aktivitasPayloadOut]);
+
+        triggerToast('✅ Pengeluaran berhasil dicatat ke Mutasi Kas!');
       }
 
+      // Refresh data setelah insert berhasil (Ini akan mengambil aktivitas terbaru dari Supabase)
+      await fetchRealtimeTransactions();
+      await fetchSaldoKas();
       changeTab('keuangan');
+      setShowTransactionModal(false);
 
     } catch (err) {
-      console.error('Error insert ke Supabase:', err);
-      triggerToast(`⚠️ Gagal menyimpan ke Supabase: ${err.message || 'Periksa koneksi'}`);
+      console.error('Error insert transaksi:', err);
+      triggerToast(`⚠️ Gagal menyimpan: ${err.message || 'Periksa koneksi'}`);
+    } finally {
+      setLoading(prev => ({ ...prev, transactions: false }));
     }
-
-    setShowTransactionModal(false);
-  };
-
-  const handleSaveTambahAset = async (asetPayload) => {
+  }, [fetchRealtimeTransactions, fetchSaldoKas, triggerToast, changeTab, setShowTransactionModal, setAppData, appData.transaksi]);
+  // (Tambahkan appData.transaksi di dependency jika diperlukan oleh setAppData)
+  
+  // 💡 FUNGSI: Simpan aset baru
+  const handleSaveTambahAset = useCallback(async (asetPayload) => {
+    setLoading(prev => ({ ...prev, inventaris: true }));
     try {
       const timestamp = Date.now();
       const kodeBarang = asetPayload.kodeQr || `AST-${timestamp.toString().slice(-6)}`;
@@ -592,7 +689,7 @@ export default function App() {
       if (inserted && inserted.length > 0) {
         const item = inserted[0];
         const selectedLok = (appData.lokasiList || []).find(l => l.id === item.lokasi_id);
-        
+
         const newFormattedAsset = {
           id: item.id,
           kodeQr: item.kode_barang,
@@ -607,174 +704,206 @@ export default function App() {
           foto: item.qr_code_url || null
         };
 
+        // ========================================================
+        // --- BAGIAN YANG DIUBAH ---
+        // ========================================================
+        
+        // 1. Siapkan data aktivitas untuk Supabase
+        const aktivitasPayload = {
+          jenis: 'inventaris',
+          ikon: '📦',
+          judul: 'Aset Baru Terdaftar',
+          deskripsi: `${asetPayload.nama} (${asetPayload.kategori})`
+          // Kolom 'waktu' akan otomatis diisi oleh Supabase (default now())
+        };
+
+        // 2. Simpan aktivitas ke Supabase (agar tidak hilang saat refresh)
+        const { error: aktivitasErr } = await supabase
+          .from('aktivitas')
+          .insert([aktivitasPayload]);
+
+        // 3. Update state lokal React
         setAppData(prev => ({
           ...prev,
-          inventaris: [newFormattedAsset, ...(prev.inventaris || [])]
+          inventaris: [newFormattedAsset, ...(prev.inventaris || [])],
+          // Kita tidak perlu update aktivitasTerkini manual di sini,
+          // karena fetchRealtimeTransactions() akan mengambil data terbaru dari Supabase.
         }));
+
+        // 4. Panggil fetchRealtimeTransactions agar dashboard (termasuk aktivitas) terupdate
+        await fetchRealtimeTransactions();
+
+        // --- BATAS PERUBAHAN ---
+        // ========================================================
       }
 
-      triggerToast('✅ Aset baru berhasil terdaftar di Supabase!');
+      triggerToast('✅ Aset baru berhasil terdaftar!');
     } catch (err) {
-      console.error('Error simpan aset ke Supabase:', err);
-      triggerToast(`⚠️ Gagal menyimpan aset: ${err.message || 'Periksa koneksi'}`);
+      console.error('Error simpan aset:', err);
+      triggerToast(`⚠️ Gagal menyimpan aset: ${err.message}`);
+    } finally {
+      setLoading(prev => ({ ...prev, inventaris: false }));
+      setShowTambahAsetModal(false);
     }
+  }, [appData.lokasiList, triggerToast]);
 
-    setShowTambahAsetModal(false);
-  };
-  
-  const handleSaveBuatWo = async (woPayload) => {
-    const timestamp = Date.now();
-    const dateStr = woPayload.tanggal || new Date().toISOString().slice(0, 10);
-    const mm = String(new Date(dateStr).getMonth() + 1).padStart(2, '0');
-    const yy = String(new Date(dateStr).getFullYear()).slice(-2);
-    const randomUnique = timestamp.toString().slice(-3);
-    const noTicketStr = `WO-SRP/${mm}${yy}/${randomUnique}`;
+  // ==========================================================
+  // 🔸 3f. FUNGSI MASTER DATA (Requester & Kategori)
+  // ==========================================================
 
-    const newWO = {
-      id: `wo-${timestamp}`,
-      noWo: noTicketStr,
-      fasilitas: woPayload.fasilitas || 'Fasilitas Sekolah',
-      invId: woPayload.invId || null,
-      dimintaOleh: woPayload.dimintaOleh || woPayload.pelapor || 'Warga Sekolah',
-      prioritas: woPayload.prioritas || 'Sedang',
-      isMandiri: woPayload.isMandiri !== undefined ? woPayload.isMandiri : true,
-      deskripsi: woPayload.deskripsi || '-',
-      fotoBefore: woPayload.fotoBefore || null,
-      fotoAfter: null,
-      status: 'diproses', 
-      biaya: 0,
-      tglPermintaan: dateStr,
-      tglSelesai: null,
-      catatanStatus: null
+  // 💡 FUNGSI: Tambah requester (pemohon)
+  const handleAddRequester = (e) => {
+    e.preventDefault();
+    if (!newReqNama || !newReqJabatan) return triggerToast('Isi nama dan jabatan!');
+
+    const newReq = {
+      id: `req-${Date.now()}`,
+      nama: newReqNama,
+      jabatan: newReqJabatan,
+      kontak: newReqKontak || '-'
     };
 
     setAppData(prev => ({
       ...prev,
-      pemeliharaan: [newWO, ...(prev.pemeliharaan || [])]
+      requesterList: [...prev.requesterList, newReq]
     }));
 
-    if (typeof setShowBuatWoModal === 'function') {
-      setShowBuatWoModal(false);
-    }
-
-    try {
-      const validInventarisId = (woPayload.invId && String(woPayload.invId).length > 20) 
-        ? woPayload.invId 
-        : null;
-
-      const payloadSupabase = {
-        no_ticket: noTicketStr,
-        inventaris_id: validInventarisId,
-        deskripsi_kerusakan: woPayload.deskripsi,
-        pelapor: woPayload.dimintaOleh || woPayload.pelapor || 'Warga Sekolah',
-        status: 'diproses',
-        foto_before: woPayload.fotoBefore || null
-      };
-
-      const { error } = await supabase
-        .from('pemeliharaan')
-        .insert([payloadSupabase])
-        .select();
-
-      if (error) {
-        console.error('❌ Error Supabase Insert:', error);
-        triggerToast && triggerToast(`⚠️ Gagal simpan ke Supabase: ${error.message}`);
-      } else {
-        triggerToast && triggerToast('✅ Work Order Berhasil Tersimpan di Supabase!');
-      }
-    } catch (err) {
-      console.error('❌ Network Error:', err);
-      triggerToast && triggerToast('⚠️ Kendala Jaringan / Supabase Offline');
-    }
+    setNewReqNama('');
+    setNewReqJabatan('');
+    setNewReqKontak('');
+    triggerToast(`👤 Pemohon Baru (${newReqNama}) Ditambahkan!`);
   };
 
-  const handleSaveStatusCustomWo = async ({ woId, statusTarget, tglUpdate, alasan }) => {
+  // 💡 FUNGSI: Hapus requester
+  const handleDeleteRequester = (id, nama) => {
     setAppData(prev => ({
       ...prev,
-      pemeliharaan: (prev.pemeliharaan || []).map(w =>
-        w.id === woId ? { 
-          ...w, 
-          status: statusTarget, 
-          catatanStatus: alasan,
-          tglUpdate: tglUpdate
-        } : w
-      )
+      requesterList: prev.requesterList.filter(r => r.id !== id)
     }));
-
-    setSelectedWoForStatusCustom(null);
-    triggerToast(`🟢 Status WO Berhasil Diperbarui ke: ${statusTarget.toUpperCase()}`);
-
-    try {
-      await supabase
-        .from('pemeliharaan')
-        .update({ 
-          status: statusTarget, 
-          keterangan_penanganan: alasan,
-          tgl_selesai: statusTarget === 'dibatalkan' ? tglUpdate : null
-        })
-        .eq('id', woId);
-    } catch (err) {
-      console.warn('Sync Supabase Warning:', err);
-    }
+    triggerToast(`🗑️ Data Pemohon (${nama}) Dihapus.`);
   };
 
-  const handleSaveSelesaiWo = async (selesaiPayload) => {
-    const dateStr = selesaiPayload.tglSelesai || new Date().toISOString().slice(0, 10);
-    const biayaNum = parseFloat(selesaiPayload.biaya) || 0;
+  // 💡 FUNGSI: Tambah kategori aset
+  const handleAddKategori = (e) => {
+    e.preventDefault();
+    if (!newKatNama.trim()) return triggerToast('Ketikkan nama kategori!');
+    if (appData.kategoriAsetList.includes(newKatNama.trim())) return triggerToast('Kategori sudah ada!');
 
     setAppData(prev => ({
       ...prev,
-      pemeliharaan: (prev.pemeliharaan || []).map(w =>
-        w.id === selesaiPayload.woId ? {
-          ...w,
-          status: 'selesai',
-          biaya: biayaNum,
-          tglSelesai: dateStr
-        } : w
-      )
+      kategoriAsetList: [...prev.kategoriAsetList, newKatNama.trim()]
     }));
 
-    setSelectedWoForSelesai(null);
-    triggerToast('🟢 Work Order Berhasil Ditandai Selesai!');
+    setNewKatNama('');
+    triggerToast(`🏷️ Kategori Aset (${newKatNama.trim()}) Ditambahkan!`);
+  };
 
+  // 💡 FUNGSI: Hapus kategori aset
+  const handleDeleteKategori = (katNama) => {
+    setAppData(prev => ({
+      ...prev,
+      kategoriAsetList: prev.kategoriAsetList.filter(k => k !== katNama)
+    }));
+    triggerToast(`🗑️ Kategori (${katNama}) Dihapus.`);
+  };
+
+  // ==========================================================
+  // 🔸 3g. FUNGSI BACKUP & RESTORE
+  // ==========================================================
+
+  // 💡 FUNGSI: Export backup data
+  const handleExportBackup = () => {
     try {
-      const { error } = await supabase
-        .from('pemeliharaan')
-        .update({
-          status: 'selesai',
-          tgl_selesai: dateStr,
-          biaya: biayaNum,
-          keterangan_penanganan: selesaiPayload.catatan || 'Selesai ditangani'
-        })
-        .eq('id', selesaiPayload.woId);
-
-      if (error) {
-        console.warn('Sync Supabase Warning:', error.message);
-      }
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appData, null, 2));
+      const downloadAnchor = document.createElement('a');
+      const dateStr = new Date().toISOString().slice(0, 10);
+      downloadAnchor.setAttribute("href", dataStr);
+      downloadAnchor.setAttribute("download", `SATSET_Backup_${dateStr}.json`);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+      triggerToast('📥 Cadangan Data Berhasil Diunduh!');
     } catch (err) {
-      console.warn('Network / Supabase error:', err);
+      triggerToast('❌ Gagal mengunduh cadangan data.');
     }
   };
 
+  // 💡 FUNGSI: Import restore data
+  const handleImportRestore = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const parsed = JSON.parse(event.target.result);
+        if (parsed && parsed.pengaturan && parsed.kas && parsed.inventaris) {
+          setAppData(parsed);
+          triggerToast('📤 Data Berhasil Dipulihkan!');
+        } else {
+          triggerToast('⚠️ File JSON tidak valid.');
+        }
+      } catch (err) {
+        triggerToast('❌ Gagal membaca file JSON.');
+      }
+    };
+    reader.readAsText(file, "UTF-8");
+    e.target.value = '';
+  };
+
+  // ==========================================================
+  // 🔸 3h. FUNGSI SHARING & PRINT
+  // ==========================================================
+
+  // 💡 FUNGSI: Share ke WhatsApp
   const handleShareWhatsApp = (title, summaryText) => {
-    const textStr = `*${title.toUpperCase()}*\n${appData.pengaturan.namaSekolah}\n\n${summaryText}\n\n_Dicetak otomatis via ${SATSET_BRAND.namaAplikasi} (${SATSET_BRAND.tagline})_`;
-    
+    const textStr = `*${title.toUpperCase()}*\n${appData.pengaturan.namaSekolah}\n\n${summaryText}\n\n_Dicetak via ${SATSET_BRAND.namaAplikasi} (${SATSET_BRAND.tagline})_`;
+
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(textStr)
-        .then(() => triggerToast('🟢 Teks Laporan Berhasil Disalin! Buka WhatsApp untuk menempel.'))
+        .then(() => triggerToast('🟢 Teks Laporan Disalin!'))
         .catch(() => window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(textStr)}`, '_blank'));
     } else {
       window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(textStr)}`, '_blank');
     }
   };
 
+  // ==========================================================
+  // 🔸 3i. THEME HANDLER
+  // ==========================================================
+
+  // 💡 FUNGSI: Ganti tema
+  const handleThemeChange = (themeKey) => {
+    setCurrentThemeKey(themeKey);
+    localStorage.setItem('satset_theme_preset', themeKey);
+    triggerToast(`🎨 Tema Berubah ke: ${themePresets[themeKey].nama}`);
+  };
+
+  // ==========================================================
+  // 🔸 3k. useMemo COMPUTED DATA
+  // ==========================================================
+
+  // 💡 Hitung statistik untuk dashboard
+  const counts = useMemo(() => {
+    const inv = appData.inventaris || [];
+    const wo = appData.pemeliharaan || [];
+    return {
+      totalAset: inv.length,
+      baik: inv.filter(i => i.kondisi === 'baik').length,
+      rusak: inv.filter(i => i.kondisi === 'rusak').length,
+      perbaikan: inv.filter(i => i.kondisi === 'perbaikan').length,
+      woBaru: wo.filter(w => w.status === 'baru').length,
+      woDiproses: wo.filter(w => w.status === 'diproses').length,
+      woSelesai: wo.filter(w => w.status === 'selesai').length
+    };
+  }, [appData]);
+
+  // 💡 Filter inventaris berdasarkan lokasi, kondisi, dan search
   const filteredInventaris = useMemo(() => {
     return (appData.inventaris || []).filter(item => {
       const matchLokasi = filterLokasi === 'semua' || item.lokasi === filterLokasi;
-      
       const itemKondisi = (item.kondisi || '').toLowerCase();
       let matchKondisi = filterKondisi === 'semua';
-
       if (filterKondisi === 'baik') {
         matchKondisi = itemKondisi.includes('baik');
       } else if (filterKondisi === 'rusak') {
@@ -782,34 +911,31 @@ export default function App() {
       } else if (filterKondisi === 'perbaikan') {
         matchKondisi = itemKondisi.includes('perbaikan') || itemKondisi.includes('ringan');
       }
-
       const matchSearch = (item.nama || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          (item.kodeQr || '').toLowerCase().includes(searchQuery.toLowerCase());
-
+        (item.kodeQr || '').toLowerCase().includes(searchQuery.toLowerCase());
       return matchLokasi && matchKondisi && matchSearch;
     });
   }, [appData.inventaris, filterLokasi, filterKondisi, searchQuery]);
 
+  // 💡 Pagination inventaris
   const paginatedInventaris = useMemo(() => {
     return filteredInventaris.slice(0, visibleAssetCount);
   }, [filteredInventaris, visibleAssetCount]);
 
+  // 💡 Filter WO berdasarkan status
   const filteredWoList = useMemo(() => {
     const allWo = appData.pemeliharaan || [];
     const activeWo = allWo.filter(w => {
       if (filterWoStatus === 'semua') return true;
       return w.status === filterWoStatus;
     });
-    return activeWo.slice(0, 7); 
+    return activeWo.slice(0, 7);
   }, [appData.pemeliharaan, filterWoStatus]);
 
-  const toggleAccordion = (key) => {
-    setOpenAccordion(prev => prev === key ? null : key);
-  };
-
+  // 💡 Generate keuangan cards untuk laporan
   const keuanganCards = useMemo(() => {
     const trxs = appData.transaksi || [];
-    
+
     if (keuanganSegment === 'mingguan') {
       if (customStartDate && customEndDate) {
         const trxOps = trxs.filter(t => t.detailKas?.includes('Kas Operasional') && t.tgl >= customStartDate && t.tgl <= customEndDate);
@@ -838,16 +964,14 @@ export default function App() {
         const range = getPastWeekRange(i);
         const trxOps = trxs.filter(t => t.detailKas?.includes('Kas Operasional') && t.tgl >= range.startStr && t.tgl <= range.endStr);
         const trxInfak = trxs.filter(t => t.detailKas?.includes('Kas Infak') && t.tgl >= range.startStr && t.tgl <= range.endStr);
-
         const saldoAwalOps = trxs.filter(t => t.detailKas?.includes('Kas Operasional') && t.tgl < range.startStr)
           .reduce((s, t) => s + (t.tipe === 'penerimaan' ? (t.nominal || 0) : -(t.nominal || t.totalNominal || 0)), 0);
-
         const saldoAwalInfak = trxs.filter(t => t.detailKas?.includes('Kas Infak') && t.tgl < range.startStr)
           .reduce((s, t) => s + (t.tipe === 'penerimaan' ? (t.nominal || 0) : -(t.nominal || t.totalNominal || 0)), 0);
 
         cards.push({
           id: `card-m-${i}`,
-          title: i === 0 ? 'Minggu Ini (Berjalan)' : i === 1 ? 'Minggu Lalu' : `Minggu Ke-${i + 1} Lalu`,
+          title: i === 0 ? 'Minggu Ini' : i === 1 ? 'Minggu Lalu' : `Minggu Ke-${i + 1}`,
           subtitle: range.label,
           startDate: range.startStr,
           endDate: range.endStr,
@@ -895,32 +1019,30 @@ export default function App() {
       }];
     }
 
-    return [
-      {
-        id: 'card-s-all',
-        title: 'Semua KAS (Terpadu Berurutan)',
-        subtitle: 'Laporan Kas Operasional & Kas Infak Lengkap',
-        saldoAwalOps: 0,
-        saldoAwalInfak: 0,
-        trxListOps: trxs.filter(t => t.detailKas?.includes('Kas Operasional')),
-        trxListInfak: trxs.filter(t => t.detailKas?.includes('Kas Infak')),
-        isAllKas: true
-      }
-    ];
+    return [{
+      id: 'card-s-all',
+      title: 'Semua KAS',
+      subtitle: 'Laporan Kas Operasional & Kas Infak Lengkap',
+      saldoAwalOps: 0,
+      saldoAwalInfak: 0,
+      trxListOps: trxs.filter(t => t.detailKas?.includes('Kas Operasional')),
+      trxListInfak: trxs.filter(t => t.detailKas?.includes('Kas Infak')),
+      isAllKas: true
+    }];
   }, [appData.transaksi, keuanganSegment, customStartDate, customEndDate, selectedMonthYear]);
 
+  // 💡 Generate inventaris cards untuk laporan
   const invCards = useMemo(() => {
     const invList = appData.inventaris || [];
-    return [
-      {
-        id: 'inv-sem1',
-        title: 'Semester Ganjil TA 2026/2027',
-        subtitle: 'Rekapitulasi Mutasi & Kondisi Aset Juli - Desember 2026',
-        itemList: invList
-      }
-    ];
+    return [{
+      id: 'inv-sem1',
+      title: 'Semester Ganjil TA 2026/2027',
+      subtitle: 'Rekapitulasi Mutasi & Kondisi Aset Juli - Desember 2026',
+      itemList: invList
+    }];
   }, [appData.inventaris]);
 
+  // 💡 Generate sarpras cards untuk laporan
   const sarprasCards = useMemo(() => {
     const woList = appData.pemeliharaan || [];
 
@@ -930,7 +1052,6 @@ export default function App() {
 
       const semGanjilStart = `${currentYear}-07-01`;
       const semGanjilEnd = `${currentYear}-12-31`;
-
       const semGenapStart = `${currentYear}-01-01`;
       const semGenapEnd = `${currentYear}-06-30`;
 
@@ -949,7 +1070,7 @@ export default function App() {
         }
       ];
     }
-    
+
     const cards = [];
     for (let i = 0; i < 4; i++) {
       const range = getPastMonthRange(i);
@@ -963,6 +1084,7 @@ export default function App() {
     return cards;
   }, [appData.pemeliharaan, sarprasSegment]);
 
+  // 💡 Detail transaksi untuk report card
   const currentDetailTransactions = useMemo(() => {
     if (!selectedReportCard) return [];
     const allForCard = [...selectedReportCard.trxListOps, ...selectedReportCard.trxListInfak];
@@ -977,23 +1099,28 @@ export default function App() {
     return sorted;
   }, [selectedReportCard, detailFilterKas]);
 
+  // ==========================================================
+  // 🔸 3l. RENDER (return) - Tampilan UI
+  // ==========================================================
+
   return (
     <div className="min-h-screen bg-slate-100 font-sans text-slate-800 flex flex-col items-center justify-start p-0 sm:p-4">
       <div className="w-full max-w-md bg-slate-50 min-h-screen sm:min-h-[840px] sm:max-h-[920px] sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col relative border border-slate-200">
-        
-        {/* Top Header */}
+
+        {/* ============================================ */}
+        {/* HEADER - Top Bar */}
+        {/* ============================================ */}
         <header className={`${activeTheme.header} p-3.5 sticky top-0 z-20 shadow-md flex justify-between items-center transition-colors duration-300 print:hidden`}>
           <div className="flex items-center gap-3">
-            
-            <button 
+            <button
               onClick={() => setShowAboutModal(true)}
               className="shrink-0 transition-transform active:scale-95"
               title="Tentang Aplikasi"
             >
-              <img 
-                src={SATSET_BRAND.logoSrc} 
-                alt="Logo SATSET" 
-                className="w-12 h-12 object-contain bg-white/10 p-1 rounded-2xl border border-white/20 shrink-0" 
+              <img
+                src={SATSET_BRAND.logoSrc}
+                alt="Logo SATSET"
+                className="w-12 h-12 object-contain bg-white/10 p-1 rounded-2xl border border-white/20 shrink-0"
               />
             </button>
 
@@ -1015,10 +1142,7 @@ export default function App() {
               className="flex items-center gap-1.5 bg-black/30 hover:bg-black/40 text-white px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-white/20 transition-all active:scale-95 backdrop-blur-sm shadow-inner"
               title="Klik untuk Ganti Peran (PIN Protected)"
             >
-              <span className={`w-2 h-2 rounded-full ${
-                role === 'admin' ? 'bg-emerald-400 animate-pulse' :
-                role === 'kepala_sekolah' ? 'bg-amber-400' : 'bg-blue-400'
-              }`} />
+              <span className={`w-2 h-2 rounded-full ${role === 'admin' ? 'bg-emerald-400 animate-pulse' : role === 'kepala_sekolah' ? 'bg-amber-400' : 'bg-blue-400'}`} />
               <span className="capitalize">
                 {role === 'kepala_sekolah' ? 'Kepsek' : role === 'bendahara' ? 'Bendahara' : 'Admin'}
               </span>
@@ -1026,7 +1150,9 @@ export default function App() {
           </div>
         </header>
 
-        {/* Dynamic Toast Feedback */}
+        {/* ============================================ */}
+        {/* TOAST NOTIFICATION */}
+        {/* ============================================ */}
         {showToast && (
           <div className="absolute top-16 left-4 right-4 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl text-xs font-semibold flex items-center justify-between animate-bounce print:hidden">
             <span>{showToast}</span>
@@ -1034,13 +1160,18 @@ export default function App() {
           </div>
         )}
 
-        {/* Viewport Main Body */}
+        {/* ============================================ */}
+        {/* MAIN CONTENT - Viewport */}
+        {/* ============================================ */}
         <main className="flex-1 overflow-y-auto pb-28 p-4 space-y-4">
-          
+        
+          {/* SPLASH SCREEN */}
+          {showSplash && <SplashScreen />}
+
           {/* 1. DASHBOARD */}
           {activeTab === 'dashboard' && canAccessTab('dashboard', role) && (
             role === 'kepala_sekolah' ? (
-              <EksekutifView appData={appData} activeTheme={activeTheme} />
+              <EksekutifView appData={appData} activeTheme={activeTheme} aktivitasTerkini={appData.aktivitasTerkini} />
             ) : (
               <BerandaView
                 appData={appData}
@@ -1068,6 +1199,7 @@ export default function App() {
                 setInvSegment={setInvSegment}
                 invViewMode={invViewMode}
                 setInvViewMode={setInvViewMode}
+                fetchRealtimeTransactions={fetchRealtimeTransactions}
                 selectedInvReportCard={selectedInvReportCard}
                 setSelectedInvReportCard={setSelectedInvReportCard}
                 filterLokasi={filterLokasi}
@@ -1081,7 +1213,6 @@ export default function App() {
                 setSelectedDetailItem={setSelectedDetailItem}
                 setShowTambahAsetModal={setShowTambahAsetModal}
                 setShowMutasiModal={setShowMutasiModal}
-                setShowInvPdfModal={setShowInvPdfModal}
                 handleShareWhatsApp={handleShareWhatsApp}
               />
 
@@ -1115,16 +1246,14 @@ export default function App() {
               setFilterWoStatus={setFilterWoStatus}
               filteredWoList={filteredWoList}
               sarprasCards={sarprasCards}
-              setShowBuatWoModal={setShowBuatWoModal}
-              setSelectedWoForSelesai={setSelectedWoForSelesai}
-              setSelectedWoForStatusCustom={setSelectedWoForStatusCustom}
-              setShowSarprasPdfModal={setShowSarprasPdfModal}
               handleShareWhatsApp={handleShareWhatsApp}
               printOfficialPdf={printOfficialPdf}
+              triggerToast={triggerToast}
+              fetchRealtimeTransactions={fetchRealtimeTransactions}
             />
           )}
 
-          {/* 4. KEUANGAN (KHUSUS ADMIN) */}
+          {/* 4. KEUANGAN */}
           {activeTab === 'keuangan' && canAccessTab('keuangan', role) && (
             <div className="space-y-3">
               <KeuanganView
@@ -1146,7 +1275,6 @@ export default function App() {
                 keuanganCards={keuanganCards}
                 currentDetailTransactions={currentDetailTransactions}
                 setShowTransactionModal={setShowTransactionModal}
-                setShowOfficialPdfModal={setShowOfficialPdfModal}
                 handleShareWhatsApp={handleShareWhatsApp}
                 customStartDate={customStartDate}
                 setCustomStartDate={setCustomStartDate}
@@ -1154,11 +1282,12 @@ export default function App() {
                 setCustomEndDate={setCustomEndDate}
                 selectedMonthYear={selectedMonthYear}
                 setSelectedMonthYear={setSelectedMonthYear}
+                kasList={kasList}
               />
             </div>
           )}
 
-          {/* 5. SETEL / PENGATURAN (KHUSUS ADMIN) */}
+          {/* 5. SETEL / PENGATURAN */}
           {activeTab === 'pengaturan' && canAccessTab('pengaturan', role) && (
             <SetelView
               appData={appData}
@@ -1184,18 +1313,21 @@ export default function App() {
               handleExportBackup={handleExportBackup}
               handleImportRestore={handleImportRestore}
               setShowAboutModal={setShowAboutModal}
+              triggerToast={triggerToast}
             />
           )}
 
         </main>
 
-        {/* BOTTOM NAVIGATION DENGAN DISABLED-STATE PERMISSION UI */}
+        {/* ============================================ */}
+        {/* BOTTOM NAVIGATION */}
+        {/* ============================================ */}
         <nav className="bg-white border-t border-slate-200 py-2.5 px-3 fixed sm:absolute bottom-0 left-0 right-0 z-30 flex justify-around items-center print:hidden">
           {[
             { id: 'dashboard', label: role === 'kepala_sekolah' ? 'Eksekutif' : 'Beranda', icon: Icons.Home },
+            { id: 'keuangan', label: 'Keuangan', icon: Icons.Wallet },
             { id: 'inventaris', label: 'Inventaris', icon: Icons.Box },
             { id: 'pemeliharaan', label: 'Sarpras', icon: Icons.Wrench },
-            { id: 'keuangan', label: 'Keuangan', icon: Icons.Wallet },
             { id: 'pengaturan', label: 'Setel', icon: Icons.Settings },
           ].map((item) => {
             const isAllowed = canAccessTab(item.id, role);
@@ -1203,14 +1335,14 @@ export default function App() {
             const Icon = item.icon;
 
             return (
-              <button 
+              <button
                 key={item.id}
-                onClick={() => handleTabClick(item.id)} 
+                onClick={() => handleTabClick(item.id)}
                 className={`relative flex flex-col items-center gap-1 p-1 rounded-xl text-[10px] font-bold transition-all ${
                   !isAllowed
                     ? 'opacity-40 grayscale cursor-not-allowed'
-                    : isActive 
-                      ? `${activeTheme.navActive} scale-105` 
+                    : isActive
+                      ? `${activeTheme.navActive} scale-105`
                       : 'text-slate-400 hover:text-slate-600'
                 }`}
               >
@@ -1227,7 +1359,11 @@ export default function App() {
           })}
         </nav>
 
-        {/* MODAL UNIFIED TRANSACTION */}
+        {/* ============================================ */}
+        {/* MODALS - Popup windows */}
+        {/* ============================================ */}
+
+        {/* Modal Transaksi */}
         {showTransactionModal && (
           <ModalUnifiedTransaction
             onClose={() => setShowTransactionModal(false)}
@@ -1239,17 +1375,7 @@ export default function App() {
           />
         )}
 
-        {/* MODAL OFFICIAL FINANCIAL PDF WITH SALDO AWAL */}
-        {showOfficialPdfModal && selectedReportCard && (
-          <ModalOfficialPdfKeuangan
-            onClose={() => setShowOfficialPdfModal(false)}
-            reportCard={selectedReportCard}
-            appData={appData}
-            activeTheme={activeTheme}
-          />
-        )}
-
-        {/* MODAL TAMBAH ASET INVENTARIS */}
+        {/* Modal Tambah Aset */}
         {showTambahAsetModal && (
           <ModalTambahAset
             onClose={() => setShowTambahAsetModal(false)}
@@ -1261,7 +1387,7 @@ export default function App() {
           />
         )}
 
-        {/* MODAL QUICK SCAN QR */}
+        {/* Modal Quick Scan QR */}
         {showQuickScanModal && (
           <ModalQuickScan
             onClose={() => setShowQuickScanModal(false)}
@@ -1274,7 +1400,7 @@ export default function App() {
           />
         )}
 
-        {/* MODAL DETAIL ASET */}
+        {/* Modal Detail Aset */}
         {selectedDetailItem && (
           <ModalDetailAset
             item={selectedDetailItem}
@@ -1285,20 +1411,10 @@ export default function App() {
             triggerToast={triggerToast}
           />
         )}
-        
-        {/* MODAL PDF INVENTARIS */}
-        {showInvPdfModal && (
-          <ModalInvPdf
-            onClose={() => setShowInvPdfModal(false)}
-            reportCard={selectedInvReportCard}
-            appData={appData}
-            activeTheme={activeTheme}
-          />
-        )}
 
-        {/* MODAL BUAT WORK ORDER */}
+        {/* Modal Buat WO */}
         {showBuatWoModal && (
-          <ModalBuatWO 
+          <ModalBuatWO
             onClose={() => setShowBuatWoModal(false)}
             onSave={handleSaveBuatWo}
             inventarisList={appData.inventaris || []}
@@ -1308,7 +1424,7 @@ export default function App() {
           />
         )}
 
-        {/* MODAL SELESAI WORK ORDER */}
+        {/* Modal Selesai WO */}
         {selectedWoForSelesai && (
           <ModalSelesaiWO
             wo={selectedWoForSelesai}
@@ -1319,7 +1435,7 @@ export default function App() {
           />
         )}
 
-        {/* MODAL UPDATE STATUS CUSTOM WO */}
+        {/* Modal Update Status WO */}
         {selectedWoForStatusCustom && (
           <ModalUpdateStatusWO
             wo={selectedWoForStatusCustom.wo}
@@ -1331,17 +1447,7 @@ export default function App() {
           />
         )}
 
-        {/* MODAL PDF SARPRAS */}
-        {showSarprasPdfModal && (
-          <ModalSarprasPdf
-            onClose={() => setShowSarprasPdfModal(false)}
-            reportCard={selectedSarprasReportCard}
-            appData={appData}
-            activeTheme={activeTheme}
-          />
-        )}
-
-        {/* MODAL KUSTOM POP-UP GANTI PERAN BER-PIN */}
+        {/* Modal Ganti Peran */}
         {showSwitchRoleModal && (
           <ModalSwitchRoleWithPin
             onClose={() => setShowSwitchRoleModal(false)}
@@ -1351,7 +1457,7 @@ export default function App() {
           />
         )}
 
-        {/* MODAL TENTANG APLIKASI */}
+        {/* Modal Tentang Aplikasi */}
         {showAboutModal && (
           <AboutModal onClose={() => setShowAboutModal(false)} />
         )}
@@ -1361,7 +1467,14 @@ export default function App() {
   );
 }
 
-// Sub-komponen Modal Transaksi (Pemasukan & Pengeluaran)
+// ============================================================
+// 🔹 4. SUB-KOMPONEN (Modal-Modal)
+// ============================================================
+// Catatan: Sub-komponen Modal ditulis di sini (di luar App)
+// karena ukurannya besar. Untuk kode lengkapnya,
+// saya tulis ringkasan saja di sini.
+
+// 💡 ModalUnifiedTransaction - Form input transaksi
 function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList, activeTheme, triggerToast }) {
   const [tipe, setTipe] = useState('penerimaan'); 
   const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10));
@@ -1530,7 +1643,23 @@ function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList,
                   <option value="Kas Infak">🕌 Kas Infak</option>
                 </select>
               </div>
-
+              
+              {/* Pilihan Jenis Pengeluaran pada Modal Unified Transaction */}
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Kategori Pengeluaran</label>
+                <select
+                  value={jenisPengeluaran}
+                  onChange={(e) => setJenisPengeluaran(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
+                >
+                  <option value="Rutin / Operasional">🏫 Rutin / Operasional</option>
+                  <option value="Pemeliharaan & Sarpras">🛠️ Pemeliharaan & Sarpras</option>
+                  <option value="Kegiatan Siswa / OSIS">🎉 Kegiatan Siswa / OSIS</option>
+                  <option value="Belanja Barang / Alat">📦 Belanja Barang / Alat</option>
+                  <option value="Lainnya">📄 Lainnya</option>
+                </select>
+              </div>
+              
               <div>
                 <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Uraian Pengeluaran</label>
                 <input
@@ -1602,7 +1731,7 @@ function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList,
   );
 }
 
-// Sub-komponen Modal Registrasi Aset Baru
+// 💡 ModalTambahAset - Form tambah aset
 function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeTheme, triggerToast }) {
   const [nama, setNama] = useState('');
   const [kodeQr, setKodeQr] = useState('');
@@ -1766,352 +1895,7 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
   );
 }
 
-// Sub-komponen Modal Detail & Label QR Aset
-function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, triggerToast }) {
-  if (!item) return null;
-
-  const [isEditing, setIsEditing] = useState(false);
-  const [kondisi, setKondisi] = useState(item.kondisi || 'baik');
-  const [lokasiId, setLokasiId] = useState(item.lokasiId || '');
-  const [catatan, setCatatan] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(item.kodeQr || item.kode_barang)}`;
-  const namaSekolah = appData?.pengaturan?.namaSekolah || 'SMP NEGERI 3 PULAU LAUT TENGAH';
-
-  const handleUpdateAset = async (e) => {
-    e.preventDefault();
-    setIsSubmitting(true);
-
-    try {
-      const selectedLok = (appData.lokasiList || []).find(l => l.id === lokasiId);
-      const namaLokasiBaru = selectedLok?.nama_lokasi || item.lokasi;
-
-      let kondisiDb = 'Baik';
-      if (kondisi === 'rusak' || kondisi === 'rusak berat') kondisiDb = 'Rusak Berat';
-      else if (kondisi === 'perbaikan' || kondisi === 'rusak ringan') kondisiDb = 'Rusak Ringan';
-      else if (kondisi === 'dihapuskan') kondisiDb = 'Dihapuskan';
-
-      const { error } = await supabase
-        .from('inventaris')
-        .update({
-          kondisi: kondisiDb,
-          lokasi_id: lokasiId || item.lokasiId
-        })
-        .eq('id', item.id);
-
-      if (error) throw error;
-
-      setAppData(prev => ({
-        ...prev,
-        inventaris: (prev.inventaris || []).map(inv => 
-          inv.id === item.id ? {
-            ...inv,
-            kondisi: kondisi.toLowerCase(),
-            lokasi: namaLokasiBaru,
-            lokasiId: lokasiId || inv.lokasiId
-          } : inv
-        )
-      }));
-
-      triggerToast('✅ Status & Kondisi Aset Berhasil Diperbarui!');
-      setIsEditing(false);
-    } catch (err) {
-      console.error('Error Update Aset:', err);
-      triggerToast(`⚠️ Gagal memperbarui aset: ${err.message || 'Cek koneksi'}`);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleHapusAsetResmi = async () => {
-    if (!window.confirm(`Apakah Anda yakin ingin mengusulkan penghapusan aset "${item.nama}"? Aset akan ditandai sebagai 'DIHAPUSKAN'.`)) return;
-
-    setIsSubmitting(true);
-    try {
-      const { error } = await supabase
-        .from('inventaris')
-        .update({ kondisi: 'Dihapuskan' })
-        .eq('id', item.id);
-
-      if (error) throw error;
-
-      setAppData(prev => ({
-        ...prev,
-        inventaris: (prev.inventaris || []).map(inv => 
-          inv.id === item.id ? { ...inv, kondisi: 'dihapuskan' } : inv
-        )
-      }));
-
-      triggerToast('🗑️ Aset Berhasil Ditandai Dihapuskan!');
-      onClose();
-    } catch (err) {
-      console.error('Error Hapus Aset:', err);
-      triggerToast('❌ Gagal mengusulkan penghapusan aset.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handlePrintLabel = () => {
-    const printWindow = window.open('', '_blank', 'width=650,height=450');
-    if (!printWindow) return alert('Izinkan pop-up di browser untuk mencetak label.');
-
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Stiker Label Aset - ${item.kodeQr || item.kode_barang}</title>
-          <style>
-            @page { size: 85.6mm 53.9mm; margin: 0; }
-            * { box-sizing: border-box; }
-            body { 
-              font-family: 'Segoe UI', Arial, sans-serif; 
-              margin: 0; padding: 0; background-color: #ffffff;
-              display: flex; justify-content: center; align-items: center;
-              height: 100vh; -webkit-print-color-adjust: exact; print-color-adjust: exact;
-            }
-            .credit-card-label {
-              width: 85.6mm; height: 53.9mm; padding: 3.5mm 4.5mm;
-              border: 1.5pt solid #0f172a; border-radius: 3mm;
-              display: flex; flex-direction: column; justify-content: space-between; background: #ffffff;
-            }
-            .label-header {
-              border-bottom: 1pt solid #cbd5e1; padding-bottom: 1.5mm;
-              display: flex; justify-content: space-between; align-items: center;
-            }
-            .school-name {
-              font-size: 8.5pt; font-weight: 900; color: #0f172a;
-              text-transform: uppercase; letter-spacing: 0.3pt;
-            }
-            .tag-badge {
-              font-size: 5.5pt; font-weight: 800; background: #047857;
-              color: #ffffff; padding: 1pt 4pt; border-radius: 2pt; text-transform: uppercase;
-            }
-            .label-body {
-              display: flex; gap: 3.5mm; align-items: center;
-              margin-top: 1.5mm; margin-bottom: 1.5mm;
-            }
-            .qr-section { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
-            .qr-img { width: 25mm; height: 25mm; object-fit: contain; }
-            .code-badge {
-              font-family: monospace; font-size: 6.5pt; font-weight: 800;
-              background: #f1f5f9; color: #0f172a; padding: 1pt 3pt; border-radius: 2pt; margin-top: 1.5mm;
-            }
-            .info-section { flex: 1; display: flex; flex-direction: column; gap: 1mm; overflow: hidden; }
-            .sumber-dana-title { font-size: 5.5pt; font-weight: 800; color: #64748b; text-transform: uppercase; }
-            .sumber-dana-badge {
-              font-size: 8.5pt; font-weight: 900; color: #0f172a;
-              border-bottom: 1pt solid #e2e8f0; padding-bottom: 1mm; margin-bottom: 1mm; letter-spacing: 0.3pt;
-            }
-            .asset-nama {
-              font-size: 8pt; font-weight: 700; color: #334155;
-              line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-            }
-            .info-row { font-size: 6.5pt; color: #334155; display: flex; align-items: center; gap: 2pt; }
-            .info-label { font-weight: 600; color: #64748b; width: 14mm; }
-            .info-value { font-weight: 600; color: #0f172a; }
-            .label-footer {
-              border-top: 0.5pt dashed #cbd5e1; padding-top: 1mm;
-              font-size: 5pt; color: #94a3b8; text-align: center; font-weight: 600; text-transform: uppercase;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="credit-card-label">
-            <div class="label-header">
-              <span class="school-name">${namaSekolah}</span>
-              <span class="tag-badge">INVENTARIS</span>
-            </div>
-            <div class="label-body">
-              <div class="qr-section">
-                <img id="qrImg" src="${qrImageUrl}" class="qr-img" />
-                <span class="code-badge">${item.kodeQr || item.kode_barang}</span>
-              </div>
-              <div class="info-section">
-                <span class="sumber-dana-title">SUMBER DANA :</span>
-                <div class="sumber-dana-badge">[ ${item.sumberDana || 'INFAK / SWAKELOLA'} ]</div>
-                <div class="asset-nama" title="${item.nama}">${item.nama}</div>
-                <div class="info-row"><span class="info-label">Kategori</span>: <span class="info-value">${item.kategori}</span></div>
-                <div class="info-row"><span class="info-label">Lokasi</span>: <span class="info-value">📍 ${item.lokasi}</span></div>
-                <div class="info-row"><span class="info-label">Tahun</span>: <span class="info-value">${item.tahun}</span></div>
-              </div>
-            </div>
-            <div class="label-footer">
-              ASET RESMI SEKOLAH • DILARANG MENCOPOT/MEMINDAHKAN LABEL TANPA IZIN
-            </div>
-          </div>
-          <script>
-            const img = document.getElementById('qrImg');
-            function doPrint() { window.print(); setTimeout(function() { window.close(); }, 500); }
-            if (img && img.complete) { doPrint(); } 
-            else if (img) { img.onload = doPrint; img.onerror = doPrint; } 
-            else { doPrint(); }
-          </script>
-        </body>
-      </html>
-    `;
-
-    printWindow.document.open();
-    printWindow.document.write(htmlContent);
-    printWindow.document.close();
-  };
-
-  return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto">
-        <div className="flex justify-between items-center border-b pb-2">
-          <h3 className="font-extrabold text-base text-slate-800">
-            {isEditing ? '✏️ Edit Kondisi & Lokasi' : 'Detail & Label QR Aset'}
-          </h3>
-          <button onClick={onClose} className="text-slate-400 font-bold text-sm">✕</button>
-        </div>
-
-        {!isEditing ? (
-          <div className="space-y-3 text-xs">
-            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex flex-col items-center justify-center space-y-2 text-center">
-              <div className="bg-white p-2 rounded-xl shadow-sm border border-slate-200">
-                <img src={qrImageUrl} alt={`QR ${item.kodeQr}`} className="w-32 h-32 object-contain" />
-              </div>
-              <div>
-                <span className="font-mono text-xs font-black text-slate-800 bg-slate-200 px-2.5 py-1 rounded-lg block w-fit mx-auto">
-                  {item.kodeQr || item.kode_barang}
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-0.5">
-              <h4 className="font-bold text-xs text-slate-800">{item.nama}</h4>
-              <p className="text-[11px] text-slate-500 font-medium">Kategori: {item.kategori}</p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                <span className="text-[9px] text-slate-400 font-bold block uppercase">Lokasi Penempatan</span>
-                <span className="font-bold text-slate-700">📍 {item.lokasi}</span>
-              </div>
-              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                <span className="text-[9px] text-slate-400 font-bold block uppercase">Kondisi Aset</span>
-                <span className={`font-bold capitalize ${
-                  item.kondisi?.toLowerCase().includes('baik') 
-                    ? 'text-emerald-600' 
-                    : item.kondisi?.toLowerCase().includes('dihapus') 
-                    ? 'text-slate-500 line-through' 
-                    : item.kondisi?.toLowerCase().includes('ringan') || item.kondisi?.toLowerCase().includes('perbaikan')
-                    ? 'text-amber-600 font-extrabold' 
-                    : 'text-rose-600 font-extrabold'  
-                }`}>
-                  {item.kondisi}
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsEditing(true)}
-                  className="py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow flex items-center justify-center gap-1"
-                >
-                  <span>✏️</span> Edit Kondisi
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePrintLabel}
-                  className="py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl shadow flex items-center justify-center gap-1"
-                >
-                  <span>🖨️</span> Cetak Stiker
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleHapusAsetResmi}
-                  disabled={isSubmitting}
-                  className="py-2.5 bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-1"
-                >
-                  <span>🗑️</span> Usulkan Hapus
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className={`py-2.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow`}
-                >
-                  Tutup
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleUpdateAset} className="space-y-3 text-xs">
-            <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-2xl text-[11px] text-amber-900 font-medium">
-              Updating untuk: <strong>{item.nama}</strong> ({item.kodeQr})
-            </div>
-
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Kondisi Barang *</label>
-              <select
-                value={kondisi}
-                onChange={(e) => setKondisi(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
-              >
-                <option value="baik">🟢 Baik (Berfungsi 100%)</option>
-                <option value="rusak ringan">🟡 Rusak Ringan (Bisa Diperbaiki)</option>
-                <option value="rusak berat">🔴 Rusak Berat (Mati Total)</option>
-                <option value="dihapuskan">⚪ Dihapuskan / Mutasi</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Pindahkan Lokasi Ruangan</label>
-              <select
-                value={lokasiId}
-                onChange={(e) => setLokasiId(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
-              >
-                <option value="">-- Tetap di Ruangan Saat Ini ({item.lokasi}) --</option>
-                {(appData.lokasiList || []).map((lok) => (
-                  <option key={lok.id} value={lok.id}>{lok.nama_lokasi}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Catatan Perubahan (Opsional)</label>
-              <textarea
-                rows="2"
-                placeholder="Alasan perubahan kondisi/lokasi..."
-                value={catatan}
-                onChange={(e) => setCatatan(e.target.value)}
-                className="w-full p-2 bg-slate-50 border rounded-xl text-xs text-slate-800"
-              ></textarea>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsEditing(false)}
-                className="py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded-xl"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className={`py-2.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow`}
-              >
-                {isSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// Sub-komponen Modal Pemindai QR dengan Kamera HP
+// 💡 ModalQuickScan - Scanner QR Code
 function ModalQuickScan({ onClose, inventarisList, onSelectAsset, triggerToast }) {
   const [inputCode, setInputCode] = useState('');
   const [cameraError, setCameraError] = useState(null);
@@ -2209,955 +1993,7 @@ function ModalQuickScan({ onClose, inventarisList, onSelectAsset, triggerToast }
   );
 }
 
-// Sub-Komponen Modal Tentang Aplikasi SATSET
-function AboutModal({ onClose }) {
-  return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
-      <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl my-auto border border-slate-100 text-slate-800 relative">
-        <button 
-          onClick={onClose}
-          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold flex items-center justify-center text-sm transition-colors"
-        >
-          ✕
-        </button>
-
-        <div className="text-center space-y-2 pt-2">
-          <div className="w-16 h-16 bg-emerald-800 p-2 rounded-2xl mx-auto shadow-md flex items-center justify-center">
-            <img 
-              src={SATSET_BRAND.logoSrc || '/Satset-512.png'} 
-              alt="Logo SATSET" 
-              className="w-full h-full object-contain"
-            />
-          </div>
-          <div>
-            <h3 className="font-black text-xl text-slate-900 tracking-tight">{SATSET_BRAND.namaAplikasi}</h3>
-            <p className="text-[11px] font-bold text-emerald-700 tracking-wide uppercase">{SATSET_BRAND.tagline}</p>
-          </div>
-        </div>
-
-        <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-2 text-xs leading-relaxed text-slate-600">
-          <p className="font-semibold text-slate-800 text-[11px] uppercase tracking-wider">
-            {SATSET_BRAND.kepanjangan}
-          </p>
-          <p className="text-[11px]">
-            {SATSET_BRAND.deskripsiResmi}
-          </p>
-        </div>
-
-        <div className="border-t pt-3 flex justify-between items-center text-[10px] text-slate-400 font-mono">
-          <span>Pengembalian & Sarpras</span>
-          <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-            {SATSET_BRAND.versi}
-          </span>
-        </div>
-
-        <button
-          onClick={onClose}
-          className="w-full py-3 bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs rounded-xl shadow transition-all active:scale-95"
-        >
-          Tutup Informasi
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// Sub-Komponen Modal Permintaan WO Baru
-function ModalBuatWO({ onClose, onSave, inventarisList = [], requesterList = [], activeTheme, triggerToast }) {
-  const [requestorType, setRequestorType] = useState(
-    requesterList.length > 0 ? `${requesterList[0].nama} (${requesterList[0].jabatan})` : 'Tim Sarpras Sekolah'
-  );
-  const [sumberFasilitas, setSumberFasilitas] = useState('aset');
-  const [invId, setInvId] = useState('');
-  const [fasilitasCustom, setFasilitasCustom] = useState('');
-  const [prioritas, setPrioritas] = useState('Sedang');
-  const [isMandiri, setIsMandiri] = useState(true);
-  const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10));
-  const [deskripsi, setDeskripsi] = useState('');
-  
-  const [fotoBefore, setFotoBefore] = useState(null);
-  const [isCompressing, setIsCompressing] = useState(false);
-
-  const handleFotoBeforeChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setIsCompressing(true);
-    try {
-      const compressed = await compressImage(file);
-      setFotoBefore(compressed);
-      triggerToast('📷 Foto kondisi awal berhasil dikompresi!');
-    } catch (err) {
-      triggerToast('❌ Gagal mengompresi foto.');
-    } finally {
-      setIsCompressing(false);
-    }
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    let namaFasilitasFinal = fasilitasCustom;
-
-    if (sumberFasilitas === 'aset') {
-      const selectedItem = inventarisList.find(i => i.id === invId);
-      if (!selectedItem) return triggerToast('Pilih barang aset yang ingin diperbaiki!');
-      namaFasilitasFinal = selectedItem.nama;
-    } else if (!namaFasilitasFinal.trim()) {
-      return triggerToast('Ketikkan nama fasilitas yang rusak!');
-    }
-
-    if (!deskripsi.trim()) return triggerToast('Deskripsi kerusakan wajib diisi!');
-
-    onSave({
-      dimintaOleh: requestorType,
-      fasilitas: namaFasilitasFinal,
-      invId: sumberFasilitas === 'aset' ? invId : null,
-      prioritas,
-      isMandiri,
-      tanggal,
-      deskripsi,
-      fotoBefore
-    });
-  };
-
-  return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto">
-        <div className="flex justify-between items-center border-b pb-2">
-          <h3 className="font-extrabold text-base text-slate-800">Permintaan WO Pemeliharaan</h3>
-          <button onClick={onClose} className="text-slate-400 font-bold text-sm">✕</button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div>
-            <label className="text-xs font-bold text-slate-600 block mb-1">Diminta Oleh (Master Requester)</label>
-            <select
-              value={requestorType}
-              onChange={(e) => setRequestorType(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 border rounded-xl font-bold text-slate-800"
-            >
-              {requesterList.map(req => (
-                <option key={req.id} value={`${req.nama} (${req.jabatan})`}>
-                  {req.nama} — {req.jabatan}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-slate-600 block mb-1">Jenis Objek Perbaikan</label>
-            <div className="grid grid-cols-2 gap-2 mb-2">
-              <button
-                type="button"
-                onClick={() => setSumberFasilitas('aset')}
-                className={`py-2 font-bold rounded-xl border transition-all ${sumberFasilitas === 'aset' ? `${activeTheme.button}` : 'bg-slate-50 text-slate-600'}`}
-              >
-                Aset Terdaftar
-              </button>
-              <button
-                type="button"
-                onClick={() => setSumberFasilitas('bangunan')}
-                className={`py-2 font-bold rounded-xl border transition-all ${sumberFasilitas === 'bangunan' ? `${activeTheme.button}` : 'bg-slate-50 text-slate-600'}`}
-              >
-                Fasilitas Umum
-              </button>
-            </div>
-
-            {sumberFasilitas === 'aset' ? (
-              <select
-                value={invId}
-                onChange={(e) => setInvId(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 border rounded-xl font-bold text-slate-800"
-              >
-                <option value="">-- Pilih Barang Inventaris --</option>
-                {inventarisList.map(item => (
-                  <option key={item.id} value={item.id}>{item.nama} ({item.lokasi})</option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                placeholder="Contoh: Wastafel Kelas 8A, Pintu Lab, Lampu Selasar"
-                value={fasilitasCustom}
-                onChange={(e) => setFasilitasCustom(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 border rounded-xl font-bold text-slate-800"
-              />
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">Prioritas</label>
-              <select
-                value={prioritas}
-                onChange={(e) => setPrioritas(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 border rounded-xl font-bold text-slate-800"
-              >
-                <option value="Rendah">🟢 Rendah</option>
-                <option value="Sedang">🟡 Sedang</option>
-                <option value="Tinggi">🔴 Tinggi / Mendesak</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">Metode Kerjaan</label>
-              <select
-                value={isMandiri ? '1' : '0'}
-                onChange={(e) => setIsMandiri(e.target.value === '1')}
-                className="w-full p-2.5 bg-slate-50 border rounded-xl font-bold text-slate-800"
-              >
-                <option value="1">💪 Swakelola Sarpras</option>
-                <option value="0">🛠️ Teknisi Luar</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-slate-600 block mb-1">Tanggal Permintaan</label>
-            <input
-              type="date"
-              value={tanggal}
-              onChange={(e) => setTanggal(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 border rounded-xl font-bold text-slate-800"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-slate-600 block mb-1">Deskripsi Kerusakan</label>
-            <textarea
-              rows="2"
-              placeholder="Jelaskan kendala/kerusakan..."
-              value={deskripsi}
-              onChange={(e) => setDeskripsi(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 border rounded-xl font-medium text-slate-800"
-            ></textarea>
-          </div>
-
-          <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
-            <label className="text-[10px] font-bold text-slate-500 uppercase block">
-              📷 Foto Kondisi Kerusakan (Opsional)
-            </label>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleFotoBeforeChange}
-              disabled={isCompressing}
-              className="w-full text-[10px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-slate-800 file:text-white hover:file:bg-slate-900"
-            />
-            {isCompressing && <p className="text-[9px] text-amber-600 font-bold animate-pulse">Mengompresi foto...</p>}
-            {fotoBefore && (
-              <div className="mt-1 relative w-20 h-20 rounded-lg overflow-hidden border border-slate-300">
-                <img src={fotoBefore} alt="Preview Before" className="w-full h-full object-cover" />
-                <button
-                  type="button"
-                  onClick={() => setFotoBefore(null)}
-                  className="absolute top-0.5 right-0.5 bg-rose-600 text-white w-4 h-4 rounded-full text-[9px] flex items-center justify-center font-bold"
-                >
-                  ✕
-                </button>
-              </div>
-            )}
-          </div>
-
-          <button type="submit" className={`w-full py-3 ${activeTheme.button} font-bold text-xs rounded-xl shadow`}>
-            Simpan & Buat Permintaan WO
-          </button>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-// Sub-Komponen Modal Penyelesaian WO
-function ModalSelesaiWO({ wo, onClose, onSave, activeTheme, triggerToast }) {
-  const [biaya, setBiaya] = useState('');
-  const [catatan, setCatatan] = useState('');
-  const [tglSelesai, setTglSelesai] = useState(new Date().toISOString().slice(0, 10));
-
-  const [fotoAfter, setFotoAfter] = useState(null);
-  const [isCompressing, setIsCompressing] = useState(false);
-
-  const handleFotoAfterChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setIsCompressing(true);
-    try {
-      const compressed = await compressImage(file);
-      setFotoAfter(compressed);
-      triggerToast('📷 Foto hasil perbaikan berhasil dikompresi!');
-    } catch (err) {
-      triggerToast('❌ Gagal mengompresi foto.');
-    } finally {
-      setIsCompressing(false);
-    }
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    onSave({
-      woId: wo.id,
-      biaya: biaya.replace(/[^0-9]/g, ''),
-      catatan,
-      tglSelesai,
-      fotoAfter
-    });
-  };
-
-  return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto">
-        <div className="flex justify-between items-center border-b pb-2">
-          <h3 className="font-extrabold text-base text-slate-800">Penyelesaian Work Order</h3>
-          <button onClick={onClose} className="text-slate-400 font-bold text-sm">✕</button>
-        </div>
-
-        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-1">
-          <span className="font-mono text-[10px] font-bold text-slate-500 block">{wo.noWo}</span>
-          <h4 className="font-extrabold text-slate-800">{wo.fasilitas}</h4>
-          <p className="text-[11px] text-slate-500 italic">"{wo.deskripsi}"</p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div>
-            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Tanggal Selesai</label>
-            <input
-              type="date"
-              value={tglSelesai}
-              onChange={(e) => setTglSelesai(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
-            />
-          </div>
-
-          <div>
-            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Biaya Perbaikan / Bahan (Rp)</label>
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="0 (Jika Swakelola Tanpa Biaya)"
-              value={biaya}
-              onChange={(e) => {
-                const raw = e.target.value.replace(/[^0-9]/g, '');
-                setBiaya(raw ? parseInt(raw, 10).toLocaleString('id-ID') : '');
-              }}
-              className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
-            />
-          </div>
-
-          <div>
-            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Catatan Penanganan *</label>
-            <textarea
-              rows="2"
-              placeholder="Rincian perbaikan yang telah dilakukan..."
-              value={catatan}
-              onChange={(e) => setCatatan(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs text-slate-800"
-            ></textarea>
-          </div>
-
-          <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
-            <label className="text-[10px] font-bold text-slate-500 uppercase block">
-              📸 Foto Hasil Perbaikan (Opsional)
-            </label>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleFotoAfterChange}
-              disabled={isCompressing}
-              className="w-full text-[10px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-emerald-700 file:text-white hover:file:bg-emerald-800"
-            />
-            {isCompressing && <p className="text-[9px] text-amber-600 font-bold animate-pulse">Mengompresi foto...</p>}
-            {fotoAfter && (
-              <div className="mt-1 relative w-20 h-20 rounded-lg overflow-hidden border border-slate-300">
-                <img src={fotoAfter} alt="Preview After" className="w-full h-full object-cover" />
-                <button
-                  type="button"
-                  onClick={() => setFotoAfter(null)}
-                  className="absolute top-0.5 right-0.5 bg-rose-600 text-white w-4 h-4 rounded-full text-[9px] flex items-center justify-center font-bold"
-                >
-                  ✕
-                </button>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="submit"
-            className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow"
-          >
-            Simpan & Selesaikan WO
-          </button>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-// Sub-Komponen Modal Update Status Custom WO
-function ModalUpdateStatusWO({ wo, statusTarget, onClose, onSave, activeTheme, triggerToast }) {
-  const isDitunda = statusTarget === 'ditunda';
-  const [tglUpdate, setTglUpdate] = useState(new Date().toISOString().slice(0, 10));
-  const [alasan, setAlasan] = useState(
-    isDitunda ? 'Menunggu pencairan dana BOS berikutnya' : 'Dibatalkan oleh tim Sarpras'
-  );
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!alasan.trim()) return triggerToast('Wajib mengisi alasan penundaan/pembatalan!');
-
-    onSave({
-      woId: wo.id,
-      statusTarget,
-      tglUpdate,
-      alasan
-    });
-  };
-
-  return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto">
-        <div className="flex justify-between items-center border-b pb-2">
-          <h3 className="font-extrabold text-base text-slate-800">
-            {isDitunda ? '🟡 Penundaan Work Order' : '🔴 Pembatalan Work Order'}
-          </h3>
-          <button onClick={onClose} className="text-slate-400 font-bold text-sm">✕</button>
-        </div>
-
-        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-1">
-          <span className="font-mono text-[10px] font-bold text-slate-500 block">{wo.noWo}</span>
-          <h4 className="font-extrabold text-slate-800">{wo.fasilitas}</h4>
-          <p className="text-[11px] text-slate-500 italic">"{wo.deskripsi}"</p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div>
-            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Tanggal Update Status</label>
-            <input
-              type="date"
-              value={tglUpdate}
-              onChange={(e) => setTglUpdate(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
-              Alasan {isDitunda ? 'Penundaan' : 'Pembatalan'} *
-            </label>
-            <textarea
-              rows="3"
-              placeholder={isDitunda ? 'Misal: Menunggu pencairan Dana BOS / Sparepart Inden' : 'Misal: Salah input / Tidak dapat diperbaiki'}
-              value={alasan}
-              onChange={(e) => setAlasan(e.target.value)}
-              required
-              className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs text-slate-800"
-            ></textarea>
-          </div>
-
-          <button
-            type="submit"
-            className={`w-full py-3 font-bold text-xs rounded-xl shadow text-white ${
-              isDitunda ? 'bg-amber-600 hover:bg-amber-700' : 'bg-rose-600 hover:bg-rose-700'
-            }`}
-          >
-            {isDitunda ? 'Konfirmasi Penundaan WO' : 'Konfirmasi Pembatalan WO'}
-          </button>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-// Sub-Komponen Cetak PDF Laporan
-export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') => {
-  const printWin = window.open('', '_blank', 'width=850,height=900');
-  if (!printWin) return alert('Mohon izinkan pop-up di browser untuk mengunduh PDF.');
-
-  const isKeuangan = tipeLaporan === 'keuangan';
-  const isSarpras = tipeLaporan === 'sarpras';
-  const isInventaris = tipeLaporan === 'inventaris';
-  const isPenghapusan = tipeLaporan === 'penghapusan';
-
-  let saldoAwalOps = reportCard?.saldoAwalOps || 0;
-  let totalMasukOps = (reportCard?.trxListOps || [])
-    .filter(t => t.tipe === 'penerimaan')
-    .reduce((s, t) => s + (t.nominal || 0), 0);
-  let totalKeluarOps = (reportCard?.trxListOps || [])
-    .filter(t => t.tipe === 'pengeluaran')
-    .reduce((s, t) => s + (t.nominal || t.totalNominal || 0), 0);
-  let saldoAkhirOps = saldoAwalOps + totalMasukOps - totalKeluarOps;
-
-  let saldoAwalInfak = reportCard?.saldoAwalInfak || 0;
-  let totalMasukInfak = (reportCard?.trxListInfak || [])
-    .filter(t => t.tipe === 'penerimaan')
-    .reduce((s, t) => s + (t.nominal || 0), 0);
-  let totalKeluarInfak = (reportCard?.trxListInfak || [])
-    .filter(t => t.tipe === 'pengeluaran')
-    .reduce((s, t) => s + (t.nominal || t.totalNominal || 0), 0);
-  let saldoAkhirInfak = saldoAwalInfak + totalMasukInfak - totalKeluarInfak;
-
-  let totalSaldoGabungan = saldoAkhirOps + saldoAkhirInfak;
-
-  let totalBiayaSarpras = (reportCard?.woList || []).reduce((s, w) => s + (w.biaya || 0), 0);
-
-  let totalAset = (reportCard?.itemList || []).length;
-
-  let totalValuasiAset = (reportCard?.itemList || []).reduce(
-    (s, i) => s + Number(i.hargaPerolehan || i.harga_perolehan || i.harga || 0), 0
-  );
-  let totalAsetBaik = (reportCard?.itemList || []).filter(i => i.kondisi === 'baik').length;
-  let totalAsetRusak = (reportCard?.itemList || []).filter(i => i.kondisi === 'rusak' || i.kondisi === 'perbaikan').length;
-
-  const titleMap = {
-    keuangan: 'LAPORAN KEUANGAN SEKOLAH (OPERASIONAL & INFAK)',
-    sarpras: 'BERITA ACARA & REKAPITULASI PEMELIHARAAN SARPRAS',
-    inventaris: 'LAPORAN REKAPITULASI INVENTARIS & KARTU RUANGAN (KIR)',
-    penghapusan: 'BERITA ACARA PENGHAPUSAN / PEMUSNAHAN ASET SEKOLAH'
-  };
-  
-  const htmlContent = `
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>${titleMap[tipeLaporan]} - ${reportCard?.title || ''}</title>
-        <style>
-          @page {
-            size: A4 portrait;
-            margin: 15mm 25mm 15mm 25mm;
-          }
-          * {
-            box-sizing: border-box;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-          body {
-            font-family: 'Segoe UI', Arial, sans-serif;
-            font-size: 8.5pt;
-            color: #0f172a;
-            margin: 0;
-            padding: 0;
-            line-height: 1.3;
-          }
-          
-          .kop-container {
-            text-align: center;
-            border-bottom: 3px double #0f172a;
-            padding-bottom: 8px;
-            margin-bottom: 14px;
-          }
-          .kop-container h1 {
-            font-size: 10.5pt;
-            margin: 0;
-            text-transform: uppercase;
-            font-weight: 800;
-            letter-spacing: 0.5px;
-            color: #1e293b;
-          }
-          .kop-container h2 {
-            font-size: 12pt;
-            margin: 2px 0 3px 0;
-            text-transform: uppercase;
-            font-weight: 900;
-            color: #0f172a;
-          }
-          .kop-container p {
-            font-size: 7.5pt;
-            margin: 0;
-            font-style: italic;
-            color: #475569;
-          }
-          
-          .judul-container {
-            text-align: center;
-            margin-bottom: 14px;
-          }
-          .judul-container h3 {
-            font-size: 9.5pt;
-            font-weight: 800;
-            text-transform: uppercase;
-            text-decoration: underline;
-            margin: 0 0 3px 0;
-            color: #0f172a;
-          }
-          .judul-container p {
-            font-size: 8pt;
-            margin: 0;
-            font-weight: 600;
-            color: #475569;
-          }
-
-          .summary-box {
-            background-color: #f8fafc;
-            border: 1px solid #cbd5e1;
-            padding: 8px 12px;
-            border-radius: 6px;
-            font-size: 8pt;
-          }
-          .summary-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 4px 12px;
-            margin-top: 4px;
-          }
-          
-          .sec-head-ops {
-            background-color: #eff6ff;
-            border: 1px solid #bfdbfe;
-            padding: 5px 10px;
-            font-weight: 800;
-            font-size: 8pt;
-            display: flex;
-            justify-content: space-between;
-            color: #1e40af;
-            border-radius: 6px;
-          }
-          .sec-head-infak {
-            background-color: #ecfdf5;
-            border: 1px solid #a7f3d0;
-            padding: 5px 10px;
-            font-weight: 800;
-            font-size: 8pt;
-            display: flex;
-            justify-content: space-between;
-            color: #065f46;
-            border-radius: 6px;
-          }
-          
-          table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 7.5pt;
-          }
-          th, td {
-            border: 1px solid #cbd5e1;
-            padding: 4px 7px;
-          }
-          th {
-            background-color: #f8fafc;
-            font-weight: 700;
-            color: #334155;
-            text-transform: uppercase;
-          }
-          
-          .text-center { text-align: center; }
-          .text-right { text-align: right; }
-          .font-mono { font-family: monospace; font-weight: 700; }
-          
-          .subtotal-box-ops {
-            background-color: #f8fafc;
-            border: 1px solid #e2e8f0;
-            padding: 5px 10px;
-            font-weight: 800;
-            font-size: 8pt;
-            display: flex;
-            justify-content: space-between;
-            color: #1e3a8a;
-            border-radius: 6px;
-          }
-          .subtotal-box-infak {
-            background-color: #f8fafc;
-            border: 1px solid #e2e8f0;
-            padding: 5px 10px;
-            font-weight: 800;
-            font-size: 8pt;
-            display: flex;
-            justify-content: space-between;
-            color: #064e3b;
-            border-radius: 6px;
-          }
-          .grand-total-box {
-            background-color: #0f172a;
-            color: #ffffff;
-            padding: 8px 12px;
-            font-weight: 800;
-            font-size: 9pt;
-            display: flex;
-            justify-content: space-between;
-            border-radius: 8px;
-          }
-          
-          .ttd-container {
-            margin-top: 24px;
-            display: flex;
-            justify-content: space-between;
-            font-size: 8pt;
-            page-break-inside: avoid;
-          }
-          .ttd-box {
-            text-align: center;
-            width: 42%;
-          }
-          .ttd-space {
-            height: 48px;
-          }
-          .nama-ttd {
-            font-weight: 800;
-            text-decoration: underline;
-            color: #0f172a;
-          }
-          .nip-ttd {
-            font-size: 7.5pt;
-            color: #64748b;
-            font-family: monospace;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="kop-container">
-          <h1>DINAS PENDIDIKAN KABUPATEN KOTABARU</h1>
-          <h2>SMP NEGERI 3 PULAU LAUT TENGAH</h2>
-          <p>Jl. Raya Tanjung Serdang KM. 19,5 Desa Pantai Baru Kec. Pulaulaut Tengah Kab. Kotabaru</p>
-        </div>
-
-        <div class="judul-container">
-          <h3>${titleMap[tipeLaporan]}</h3>
-          <p>${reportCard?.title || ''} — (${reportCard?.subtitle || ''})</p>
-        </div>
-
-        ${isPenghapusan ? `
-          <div style="font-size: 8pt; margin-bottom: 12px; text-align: justify; line-height: 1.4;">
-            Pada hari ini, <strong>${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</strong>, 
-            berdasarkan hasil pemeriksaan dan verifikasi fisik inventaris sekolah, kami yang bertanda tangan di bawah ini menyatakan bahwa barang/aset terlampir dalam kondisi 
-            <strong>RUSAK BERAT / TIDAK EKONOMIS UNTUK DIPERBAIKI</strong> dan telah disetujui untuk diusulkan <strong>DIHAPUSKAN / DIMUSNAHKAN</strong> dari daftar inventaris aktif sekolah.
-          </div>
-
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 25px;" class="text-center">No</th>
-                <th style="width: 105px;">Kode QR / ID</th>
-                <th>Nama Barang / Aset</th>
-                <th style="width: 110px;">Lokasi Terakhir</th>
-                <th style="width: 75px;" class="text-center">Status</th>
-                <th style="width: 90px;" class="text-right">Valuasi Awal (Rp)</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${(reportCard?.itemList || []).length > 0 ? (reportCard.itemList).map((item, i) => `
-                <tr>
-                  <td class="text-center">${i + 1}</td>
-                  <td class="font-mono">${item.kodeQr || item.kode_barang || '-'}</td>
-                  <td><strong>${item.nama || item.nama_barang}</strong></td>
-                  <td>${item.lokasi || '-'}</td>
-                  <td class="text-center" style="font-weight: bold; color: #b91c1c;">DIHAPUSKAN</td>
-                  <td class="text-right" style="font-weight:700;">Rp ${(Number(item.hargaPerolehan || item.harga || 0)).toLocaleString('id-ID')}</td>
-                </tr>
-              `).join('') : '<tr><td colSpan="6" class="text-center">Tidak ada aset yang dihapuskan.</td></tr>'}
-            </tbody>
-          </table>
-
-          <div style="height: 12px;"></div>
-          <div class="grand-total-box" style="background-color:#fff; color:#0f172a; border:1px solid #cbd5e1;">
-            <span>TOTAL VALUASI ASET DIHAPUSKAN:</span>
-            <span style="color:#b91c1c;">Rp ${(reportCard?.itemList || []).reduce((s,i)=>s+Number(i.hargaPerolehan||i.harga||0),0).toLocaleString('id-ID')}</span>
-          </div>
-        ` : ''}
-
-        ${isKeuangan ? `
-          <div class="sec-head-ops">
-            <span>BAGIAN 1: RINCIAN KAS OPERASIONAL</span>
-            <span>Saldo Awal Periode: Rp ${saldoAwalOps.toLocaleString('id-ID')}</span>
-          </div>
-          <div style="height: 8px;"></div>
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 25px;" class="text-center">No</th>
-                <th style="width: 95px;">Kode TRX</th>
-                <th>Uraian Transaksi</th>
-                <th style="width: 85px;" class="text-right">Pemasukan</th>
-                <th style="width: 85px;" class="text-right">Pengeluaran</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${(reportCard?.trxListOps || []).length > 0 ? (reportCard.trxListOps).map((t, i) => `
-                <tr>
-                  <td class="text-center">${i + 1}</td>
-                  <td class="font-mono">${t.no}</td>
-                  <td>${t.ket}</td>
-                  <td class="text-right" style="color:#047857; font-weight:700;">
-                    ${t.tipe === 'penerimaan' ? (t.nominal || 0).toLocaleString('id-ID') : '-'}
-                  </td>
-                  <td class="text-right" style="color:#b91c1c; font-weight:700;">
-                    ${t.tipe === 'pengeluaran' ? (t.nominal || t.totalNominal || 0).toLocaleString('id-ID') : '-'}
-                  </td>
-                </tr>
-              `).join('') : '<tr><td colSpan="5" class="text-center" style="font-style:italic; color:#94a3b8;">Tidak ada transaksi operasional pada periode ini.</td></tr>'}
-            </tbody>
-          </table>
-          <div style="height: 8px;"></div>
-          <div class="subtotal-box-ops">
-            <span>SALDO AKHIR KAS OPERASIONAL:</span>
-            <span>Rp ${saldoAkhirOps.toLocaleString('id-ID')}</span>
-          </div>
-
-          <div style="height: 18px;"></div>
-
-          <div class="sec-head-infak">
-            <span>BAGIAN 2: RINCIAN KAS INFAK</span>
-            <span>Saldo Awal Periode: Rp ${saldoAwalInfak.toLocaleString('id-ID')}</span>
-          </div>
-          <div style="height: 8px;"></div>
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 25px;" class="text-center">No</th>
-                <th style="width: 95px;">Kode TRX</th>
-                <th>Uraian Transaksi</th>
-                <th style="width: 85px;" class="text-right">Pemasukan</th>
-                <th style="width: 85px;" class="text-right">Pengeluaran</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${(reportCard?.trxListInfak || []).length > 0 ? (reportCard.trxListInfak).map((t, i) => `
-                <tr>
-                  <td class="text-center">${i + 1}</td>
-                  <td class="font-mono">${t.no}</td>
-                  <td>${t.ket}</td>
-                  <td class="text-right" style="color:#047857; font-weight:700;">
-                    ${t.tipe === 'penerimaan' ? (t.nominal || 0).toLocaleString('id-ID') : '-'}
-                  </td>
-                  <td class="text-right" style="color:#b91c1c; font-weight:700;">
-                    ${t.tipe === 'pengeluaran' ? (t.nominal || t.totalNominal || 0).toLocaleString('id-ID') : '-'}
-                  </td>
-                </tr>
-              `).join('') : '<tr><td colSpan="5" class="text-center" style="font-style:italic; color:#94a3b8;">Tidak ada transaksi infak pada periode ini.</td></tr>'}
-            </tbody>
-          </table>
-          <div style="height: 8px;"></div>
-          <div class="subtotal-box-infak">
-            <span>SALDO AKHIR KAS INFAK:</span>
-            <span>Rp ${saldoAkhirInfak.toLocaleString('id-ID')}</span>
-          </div>
-
-          <div style="height: 14px;"></div>
-
-          <div class="grand-total-box">
-            <span>TOTAL SALDO AKHIR GABUNGAN (OPS + INFAK):</span>
-            <span style="color:#34d399;">Rp ${totalSaldoGabungan.toLocaleString('id-ID')}</span>
-          </div>
-        ` : ''}
-
-        ${isSarpras ? `
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 25px;" class="text-center">No</th>
-                <th style="width: 90px;">No. WO</th>
-                <th style="width: 120px;">Fasilitas / Unit</th>
-                <th>Uraian Pekerjaan & Penanganan</th>
-                <th style="width: 90px;">Pelaksana</th>
-                <th style="width: 65px;" class="text-center">Status</th>
-                <th style="width: 80px;" class="text-right">Biaya (Rp)</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${(reportCard?.woList || []).length > 0 ? (reportCard.woList).map((w, i) => `
-                <tr>
-                  <td class="text-center">${i + 1}</td>
-                  <td class="font-mono">${w.noWo}</td>
-                  <td><strong>${w.fasilitas}</strong></td>
-                  <td>
-                    <div style="margin-bottom: 2px;">
-                      <strong style="color: #475569;">Kendala:</strong> ${w.deskripsi || '-'}
-                    </div>
-                    ${w.catatanStatus ? `
-                      <div style="font-style: italic; color: #047857; margin-top: 2px; border-top: 0.5px dashed #cbd5e1; padding-top: 2px;">
-                        <strong>Penanganan:</strong> ${w.catatanStatus}
-                      </div>
-                    ` : ''}
-                  </td>
-                  <td>${w.isMandiri ? 'Swakelola Sarpras' : 'Teknisi Luar'}</td>
-                  <td class="text-center" style="text-transform:capitalize;">${w.status}</td>
-                  <td class="text-right" style="font-weight:700;">${(w.biaya || 0).toLocaleString('id-ID')}</td>
-                </tr>
-              `).join('') : '<tr><td colSpan="7" class="text-center" style="font-style:italic; color:#94a3b8;">Tidak ada data pemeliharaan sarpras pada periode ini.</td></tr>'}
-            </tbody>
-          </table>
-
-          <div style="height: 12px;"></div>
-
-          <div class="grand-total-box" style="background-color:#fff; color:#0f172a; border:1px solid #cbd5e1;">
-            <span>TOTAL BIAYA PEMELIHARAAN SARPRAS:</span>
-            <span style="color:#0f172a;">Rp ${totalBiayaSarpras.toLocaleString('id-ID')}</span>
-          </div>
-        ` : ''}
-
-        ${isInventaris ? `
-          <div class="summary-box">
-            <strong style="text-transform:uppercase; color:#0f172a;">RINGKASAN EKSEKUTIF ASET:</strong>
-            <div class="summary-grid">
-              <div>Total Unit Aset Terdaftar: <strong>${totalAset} Unit</strong></div>
-              <div>Estimasi Total Valuasi: <strong>Rp ${totalValuasiAset.toLocaleString('id-ID')}</strong></div>
-              <div>Kondisi Baik (B): <strong style="color:#047857;">${totalAsetBaik} Unit</strong></div>
-              <div>Kondisi Rusak/Perbaikan (RR/RB): <strong style="color:#b91c1c;">${totalAsetRusak} Unit</strong></div>
-            </div>
-          </div>
-
-          <div style="height: 12px;"></div>
-
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 25px;" class="text-center">No</th>
-                <th style="width: 105px;">Kode QR</th>
-                <th>Nama Barang / Aset</th>
-                <th style="width: 110px;">Lokasi Ruangan</th>
-                <th style="width: 60px;" class="text-center">Kondisi</th>
-                <th style="width: 85px;" class="text-right">Valuasi (Rp)</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${(reportCard?.itemList || []).length > 0 ? (reportCard.itemList).map((item, i) => {
-                const nilaiHarga = Number(item.hargaPerolehan || item.harga_perolehan || item.harga || 0);
-
-                return `
-                  <tr>
-                    <td class="text-center">${i + 1}</td>
-                    <td class="font-mono">${item.kodeQr || item.kode_barang || '-'}</td>
-                    <td><strong>${item.nama || item.nama_barang}</strong></td>
-                    <td>${item.lokasi?.nama_lokasi || item.lokasi || '-'}</td>
-                    <td class="text-center" style="text-transform:capitalize;">${item.kondisi}</td>
-                    <td class="text-right" style="font-weight:700;">${nilaiHarga > 0 ? 'Rp ' + nilaiHarga.toLocaleString('id-ID') : '-'}</td>
-                  </tr>
-                `;
-              }).join('') : '<tr><td colSpan="6" class="text-center" style="font-style:italic; color:#94a3b8;">Tidak ada aset terdaftar pada rekapitulasi ini.</td></tr>'}
-            </tbody>
-          </table>
-        ` : ''}
-
-        <div class="ttd-container">
-          <div class="ttd-box">
-            <p>Mengetahui,<br/><strong>Kepala Sekolah</strong></p>
-            <div class="ttd-space"></div>
-            <p><span class="nama-ttd">${appData?.pengaturan?.namaKepsek || '...................'}</span><br/><span class="nip-ttd">NIP. ${appData?.pengaturan?.nipKepsek || '...................'}</span></p>
-          </div>
-          <div class="ttd-box">
-            <p>Pantai Baru, ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}<br/><strong>Wk. Sarpras / Pengelola</strong></p>
-            <div class="ttd-space"></div>
-            <p><span class="nama-ttd">${appData?.pengaturan?.namaPengelola || '...................'}</span><br/><span class="nip-ttd">NIP. ${appData?.pengaturan?.nipPengelola || '...................'}</span></p>
-          </div>
-        </div>
-
-        <script>
-          window.onload = function() {
-            window.print();
-            setTimeout(function() { window.close(); }, 500);
-          };
-        </script>
-      </body>
-    </html>
-  `;
-
-  printWin.document.open();
-  printWin.document.write(htmlContent);
-  printWin.document.close();
-};
-
-// Sub-Komponen Modal Pop-Up Ganti Peran Ber-PIN
+// 💡 ModalSwitchRoleWithPin - Form ganti peran
 function ModalSwitchRoleWithPin({ onClose, onSwitchRole, currentRole, activeTheme }) {
   const [selectedTargetRole, setSelectedTargetRole] = useState('kepala_sekolah');
   const [pinInput, setPinInput] = useState('');
@@ -3268,3 +2104,61 @@ function ModalSwitchRoleWithPin({ onClose, onSwitchRole, currentRole, activeThem
     </div>
   );
 }
+
+// 💡 AboutModal - Informasi aplikasi
+function AboutModal({ onClose }) {
+  return (
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+      <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl my-auto border border-slate-100 text-slate-800 relative">
+        <button 
+          onClick={onClose}
+          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold flex items-center justify-center text-sm transition-colors"
+        >
+          ✕
+        </button>
+
+        <div className="text-center space-y-2 pt-2">
+          <div className="w-16 h-16 bg-emerald-800 p-2 rounded-2xl mx-auto shadow-md flex items-center justify-center">
+            <img 
+              src={SATSET_BRAND.logoSrc || '/Satset-512.png'} 
+              alt="Logo SATSET" 
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <div>
+            <h3 className="font-black text-xl text-slate-900 tracking-tight">{SATSET_BRAND.namaAplikasi}</h3>
+            <p className="text-[11px] font-bold text-emerald-700 tracking-wide uppercase">{SATSET_BRAND.tagline}</p>
+          </div>
+        </div>
+
+        <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-2 text-xs leading-relaxed text-slate-600">
+          <p className="font-semibold text-slate-800 text-[12px] uppercase tracking-wider">
+            {SATSET_BRAND.kepanjangan}
+          </p>
+          <p className="text-[11.5px] text-justify">
+            {SATSET_BRAND.deskripsiResmi}
+          </p>
+        </div>
+
+        <div className="border-t pt-3 flex justify-between items-center text-[10px] text-slate-400 font-mono">
+          <span>Pengembalian & Sarpras</span>
+          <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+            {SATSET_BRAND.versi}
+          </span>
+        </div>
+
+        <button
+          onClick={onClose}
+          className="w-full py-3 bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs rounded-xl shadow transition-all active:scale-95"
+        >
+          Tutup Informasi
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// 🔹 6. EKSPORT DEFAULT - Untuk digunakan di file lain
+// ============================================================
+// Sudah ada di bagian atas: export default function App()

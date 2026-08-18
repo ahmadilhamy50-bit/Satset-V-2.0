@@ -1,7 +1,8 @@
 // src/components/Eksekutif/EksekutifView.jsx
 import React, { useMemo } from 'react';
+import { formatRelativeTime } from '../../helpers/dateUtils.js'; // Pastikan path ini benar
 
-export default function EksekutifView({ appData }) {
+export default function EksekutifView({ appData, aktivitasTerkini }) {
   // 1. Kalkulasi Keuangan Real-time
   const totalOps = useMemo(() => appData.kas?.operasional || 0, [appData.kas]);
   const totalInfak = useMemo(() => appData.kas?.infak || 0, [appData.kas]);
@@ -27,60 +28,15 @@ export default function EksekutifView({ appData }) {
   const woSelesai = useMemo(() => woList.filter(w => w.status === 'selesai').length, [woList]);
   const totalBiayaWo = useMemo(() => woList.reduce((acc, w) => acc + (Number(w.biaya) || 0), 0), [woList]);
 
-  // 4. Log Aktivitas Terakhir (Gabungan Keuangan, Inventaris & Sarpras)
+  // 4. Log Aktivitas Terakhir (Menggunakan data dari tabel aktivitas Supabase)
   const recentActivities = useMemo(() => {
-    const list = [];
-
-    // Aktivitas Transaksi Keuangan
-    (appData.transaksi || []).slice(0, 3).forEach(trx => {
-      list.push({
-        id: `trx-${trx.id}`,
-        tipe: 'keuangan',
-        judul: trx.ket || 'Mutasi Keuangan',
-        sub: `Kas Target: ${trx.detailKas} • Rp ${(trx.nominal || 0).toLocaleString('id-ID')}`,
-        tgl: trx.tgl,
-        badgeBg: trx.tipe === 'penerimaan' ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-rose-100 text-rose-800 border-rose-200',
-        icon: trx.tipe === 'penerimaan' ? '💰' : '💸',
-        label: trx.tipe === 'penerimaan' ? 'Pemasukan' : 'Pengeluaran'
-      });
-    });
-
-    // Aktivitas Permintaan / Penanganan WO Sarpras
-    (appData.pemeliharaan || []).slice(0, 3).forEach(wo => {
-      list.push({
-        id: `wo-${wo.id}`,
-        tipe: 'sarpras',
-        judul: `WO: ${wo.fasilitas}`,
-        sub: `Pemohon: ${wo.dimintaOleh} • Status: ${wo.status.toUpperCase()}`,
-        tgl: wo.tglPermintaan,
-        badgeBg: 'bg-indigo-100 text-indigo-800 border-indigo-200',
-        icon: '🛠️',
-        label: 'Sarpras WO'
-      });
-    });
-
-    // Aktivitas Aset Inventaris
-    (appData.inventaris || []).slice(0, 3).forEach(inv => {
-      list.push({
-        id: `inv-${inv.id}`,
-        tipe: 'inventaris',
-        judul: `Aset: ${inv.nama}`,
-        sub: `Lokasi: ${inv.lokasi} • Kondisi: ${inv.kondisi}`,
-        tgl: inv.tahun ? `${inv.tahun}-01-01` : 'Terbaru',
-        badgeBg: 'bg-amber-100 text-amber-800 border-amber-200',
-        icon: '📦',
-        label: 'Inventaris'
-      });
-    });
-
-    // Urutkan berdasarkan tanggal terbaru
-    return list.sort((a, b) => new Date(b.tgl) - new Date(a.tgl)).slice(0, 5);
-  }, [appData]);
+    return (aktivitasTerkini || []).slice(0, 10);
+  }, [aktivitasTerkini]);
 
   return (
     <div className="space-y-4 pb-20 font-sans">
       
-      {/* 👑 HEADER EXEKUTIF (Pastel Ceria Gradient) */}
+      {/* 👑 HEADER EXEKUTIF */}
       <div className="bg-gradient-to-r from-teal-800 via-emerald-800 to-slate-900 text-white p-4 rounded-3xl shadow-lg border border-teal-700/50 space-y-2 relative overflow-hidden">
         <div className="absolute -right-6 -bottom-6 w-28 h-28 bg-white/10 rounded-full blur-2xl pointer-events-none" />
         <div className="flex justify-between items-center relative z-10">
@@ -98,7 +54,7 @@ export default function EksekutifView({ appData }) {
         </div>
       </div>
 
-      {/* 💳 SEKSI 1: STATUS KAS (Pastel Mint & Soft Indigo) */}
+      {/* 💳 SEKSI 1: STATUS KAS */}
       <div className="space-y-2">
         <div className="flex justify-between items-center px-1">
           <h3 className="text-xs font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
@@ -107,28 +63,18 @@ export default function EksekutifView({ appData }) {
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          {/* Card Kas Operasional */}
           <div className="bg-gradient-to-br from-emerald-50 to-teal-100/70 p-4 rounded-2xl border border-emerald-200/80 shadow-sm space-y-1 relative overflow-hidden">
-            <span className="text-[10px] text-emerald-800 font-extrabold uppercase tracking-wide block">
-              Kas Operasional
-            </span>
-            <p className="text-base font-black text-emerald-950">
-              Rp {totalOps.toLocaleString('id-ID')}
-            </p>
+            <span className="text-[10px] text-emerald-800 font-extrabold uppercase tracking-wide block">Kas Operasional</span>
+            <p className="text-base font-black text-emerald-950">Rp {totalOps.toLocaleString('id-ID')}</p>
             <div className="text-[9px] text-emerald-700 font-bold pt-1 border-t border-emerald-200/60 flex items-center justify-between">
               <span>Status Operasional</span>
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             </div>
           </div>
 
-          {/* Card Kas Infak */}
           <div className="bg-gradient-to-br from-indigo-50 to-purple-100/70 p-4 rounded-2xl border border-indigo-200/80 shadow-sm space-y-1 relative overflow-hidden">
-            <span className="text-[10px] text-indigo-800 font-extrabold uppercase tracking-wide block">
-              Kas Infak / Keagamaan
-            </span>
-            <p className="text-base font-black text-indigo-950">
-              Rp {totalInfak.toLocaleString('id-ID')}
-            </p>
+            <span className="text-[10px] text-indigo-800 font-extrabold uppercase tracking-wide block">Kas Infak / Keagamaan</span>
+            <p className="text-base font-black text-indigo-950">Rp {totalInfak.toLocaleString('id-ID')}</p>
             <div className="text-[9px] text-indigo-700 font-bold pt-1 border-t border-indigo-200/60 flex items-center justify-between">
               <span>Swakelola Keagamaan</span>
               <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
@@ -137,7 +83,7 @@ export default function EksekutifView({ appData }) {
         </div>
       </div>
 
-      {/* 📦 SEKSI 2: INVENTARIS & ASSET (Pastel Rose & Sky) */}
+      {/* 📦 SEKSI 2: INVENTARIS & ASSET */}
       <div className="space-y-2">
         <div className="flex justify-between items-center px-1">
           <h3 className="text-xs font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
@@ -170,7 +116,7 @@ export default function EksekutifView({ appData }) {
         </div>
       </div>
 
-      {/* 🛠️ SEKSI 3: WORK ORDER SARPRAS (Pastel Amber & Soft Yellow) */}
+      {/* 🛠️ SEKSI 3: WORK ORDER SARPRAS */}
       <div className="space-y-2">
         <div className="flex justify-between items-center px-1">
           <h3 className="text-xs font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
@@ -203,7 +149,7 @@ export default function EksekutifView({ appData }) {
         </div>
       </div>
 
-      {/* 🕒 SEKSI 4: KARTU RIWAYAT AKTIVITAS TERAKHIR (Fitur Baru) */}
+      {/* 🕒 SEKSI 4: KARTU RIWAYAT AKTIVITAS TERAKHIR */}
       <div className="space-y-2 pt-1">
         <div className="flex justify-between items-center px-1">
           <h3 className="text-xs font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
@@ -218,22 +164,22 @@ export default function EksekutifView({ appData }) {
               <div key={act.id} className="p-2.5 bg-slate-50/80 hover:bg-slate-100/80 rounded-xl border border-slate-100 transition-colors flex items-start justify-between gap-2.5">
                 <div className="flex items-start gap-2.5 min-w-0">
                   <span className="text-base shrink-0 p-1 bg-white rounded-lg border border-slate-200/80 shadow-2xs">
-                    {act.icon}
+                    {act.ikon}
                   </span>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded border ${act.badgeBg}`}>
-                        {act.label}
+                      <span className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded border bg-slate-100 text-slate-700 border-slate-200`}>
+                        {act.jenis?.toUpperCase()}
                       </span>
                       <h4 className="font-bold text-xs text-slate-800 truncate">{act.judul}</h4>
                     </div>
                     <p className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
-                      {act.sub}
+                      {act.deskripsi}
                     </p>
                   </div>
                 </div>
                 <span className="text-[9px] font-mono text-slate-400 shrink-0 font-semibold pt-0.5">
-                  {act.tgl}
+                  {act.waktu}
                 </span>
               </div>
             ))
