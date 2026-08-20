@@ -72,6 +72,8 @@ export default function KeuanganView({
   };
   // --- SAMPAI SINI ---
 
+  // State untuk filter jenis mutasi
+  const [filterTipe, setFilterTipe] = useState('semua'); // 'semua' | 'penerimaan' | 'pengeluaran'
   const [loading, setLoading] = useState(false);
   // State Pagination Mutasi (Default 15 transaksi)
   const [visibleMutasiCount, setVisibleMutasiCount] = useState(15);
@@ -135,9 +137,18 @@ export default function KeuanganView({
 
   // 2. PAGINATION 15 ITEM
   const paginatedMutasi = useMemo(() => {
-    const list = appData.transaksi || [];
-    return list.slice(0, visibleMutasiCount);
-  }, [appData.transaksi, visibleMutasiCount]);
+  const list = appData.transaksi || [];
+  
+  // Filter berdasarkan tipe
+  let filteredList = list;
+  if (filterTipe === 'penerimaan') {
+    filteredList = list.filter(t => t.tipe === 'penerimaan');
+  } else if (filterTipe === 'pengeluaran') {
+    filteredList = list.filter(t => t.tipe === 'pengeluaran');
+  }
+  
+  return filteredList.slice(0, visibleMutasiCount);
+}, [appData.transaksi, visibleMutasiCount, filterTipe]);
 
   return (
     <div className="space-y-4 min-h-[500px] pb-20">
@@ -193,8 +204,40 @@ export default function KeuanganView({
             <div className="flex justify-between items-center border-b pb-2">
               <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Log Mutasi Kas (Triggered)</h3>
               <span className="text-[10px] font-bold text-slate-400">
-                Menampilkan {paginatedMutasi.length} dari {(appData.transaksi || []).length}
+                Menampilkan {paginatedMutasi.length} dari {
+                  filterTipe === 'semua' 
+                    ? (appData.transaksi || []).length 
+                    : (appData.transaksi || []).filter(t => t.tipe === filterTipe).length
+                }
               </span>
+            </div>
+
+            {/* Filter Jenis Mutasi */}
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl text-[10px] font-bold mb-3">
+              <button
+                onClick={() => setFilterTipe('semua')}
+                className={`py-1.5 px-3 rounded-lg transition-all ${
+                  filterTipe === 'semua' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                Semua
+              </button>
+              <button
+                onClick={() => setFilterTipe('penerimaan')}
+                className={`py-1.5 px-3 rounded-lg transition-all ${
+                  filterTipe === 'penerimaan' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                📥 Pemasukan
+              </button>
+              <button
+                onClick={() => setFilterTipe('pengeluaran')}
+                className={`py-1.5 px-3 rounded-lg transition-all ${
+                  filterTipe === 'pengeluaran' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                📤 Pengeluaran
+              </button>
             </div>
 
             <div className="space-y-2">

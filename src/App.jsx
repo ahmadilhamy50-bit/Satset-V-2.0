@@ -46,6 +46,8 @@ export default function App() {
   // 🔸 3a. STATE DECLARATION - Semua state disimpan di sini
   // ==========================================================
 
+  const [notifModal, setNotifModal] = useState({ isOpen: false, message: '', type: 'success' });
+
   // 💡 Splash screen (layar pembuka)
   const [showSplash, setShowSplash] = useState(true);
 
@@ -1199,6 +1201,7 @@ export default function App() {
                 setInvSegment={setInvSegment}
                 invViewMode={invViewMode}
                 setInvViewMode={setInvViewMode}
+                setNotifModal={setNotifModal}
                 fetchRealtimeTransactions={fetchRealtimeTransactions}
                 selectedInvReportCard={selectedInvReportCard}
                 setSelectedInvReportCard={setSelectedInvReportCard}
@@ -1409,6 +1412,8 @@ export default function App() {
             appData={appData}
             setAppData={setAppData}
             triggerToast={triggerToast}
+            fetchRealtimeTransactions={fetchRealtimeTransactions}
+            setNotifModal={setNotifModal}
           />
         )}
 
@@ -1461,7 +1466,37 @@ export default function App() {
         {showAboutModal && (
           <AboutModal onClose={() => setShowAboutModal(false)} />
         )}
+         <NotificationModal
+          isOpen={notifModal.isOpen}
+          message={notifModal.message}
+          type={notifModal.type}
+          onClose={() => setNotifModal({ isOpen: false, message: '', type: 'success' })}
+        />  
+      </div>
+    </div>
+  );
+}
 
+// 💡 NotificationModal - Pop-up standar di tengah layar
+function NotificationModal({ isOpen, message, type = 'success', onClose }) {
+  if (!isOpen) return null;
+
+  const bgColor = type === 'success' ? 'bg-emerald-600' : 'bg-rose-600';
+
+  return (
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm">
+      <div className="bg-white p-6 rounded-2xl shadow-2xl max-w-xs w-full text-center animate-fadeIn">
+        <div className={`w-12 h-12 rounded-full ${bgColor} text-white flex items-center justify-center mx-auto mb-3 text-2xl`}>
+          {type === 'success' ? '✓' : '✕'}
+        </div>
+        <h3 className="text-base font-extrabold text-slate-800 mb-1">{type === 'success' ? 'Berhasil' : 'Gagal'}</h3>
+        <p className="text-sm text-slate-600 mb-4">{message}</p>
+        <button
+          onClick={onClose}
+          className={`w-full py-2.5 ${bgColor} text-white font-bold text-xs rounded-xl shadow`}
+        >
+          Tutup
+        </button>
       </div>
     </div>
   );
@@ -1478,9 +1513,7 @@ export default function App() {
 function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList, activeTheme, triggerToast }) {
   const [tipe, setTipe] = useState('penerimaan'); 
   const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10));
-
-  // 💡 PERBAIKAN: Default Nilai Sumber Dana sesuai 4 Data Master Resmi
-  const [sumberDana, setSumberDana] = useState("Infak Jum'at");
+  const [sumberDana, setSumberDana] = useState('');
   const [nominalIn, setNominalIn] = useState('');
   const [uraianIn, setUraianIn] = useState('');
 
@@ -1508,29 +1541,40 @@ function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList,
   };
 
   const handleItemChange = (id, field, value) => {
-    setItems(prev => prev.map(item => {
-      if (item.id === id) {
-        if (field === 'qty') return { ...item, qty: Math.max(1, parseInt(value, 10) || 1) };
-        if (field === 'hargaSatuan') {
-          const raw = value.toString().replace(/[^0-9]/g, '');
-          return { ...item, hargaSatuan: parseInt(raw, 10) || 0 };
-        }
-        return { ...item, [field]: value };
+  setItems(prev => prev.map(item => {
+    if (item.id === id) {
+      if (field === 'qty') {
+        // Izinkan string kosong atau angka
+        return { ...item, qty: value === '' ? '' : Math.max(1, parseInt(value, 10) || 1) };
       }
-      return item;
-    }));
-  };
+      if (field === 'hargaSatuan') {
+        const raw = value.toString().replace(/[^0-9]/g, '');
+        return { ...item, hargaSatuan: parseInt(raw, 10) || 0 };
+      }
+      return { ...item, [field]: value };
+    }
+    return item;
+  }));
+};
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (tipe === 'penerimaan') {
+      if (!sumberDana) {
+        triggerToast('⚠️ Pilih sumber dana terlebih dahulu!');
+        return;
+      }
+      
       const numIn = parseFloat(nominalIn.replace(/[^0-9]/g, '')) || 0;
       if (numIn <= 0) return triggerToast('Nominal pemasukan harus valid');
       onSave({ tipe: 'penerimaan', tanggal, sumberDana, nominal: numIn, uraian: uraianIn });
     } else {
       if (totalPengeluaran <= 0) return triggerToast('Total pengeluaran harus lebih dari 0');
       if (items.some(i => !i.namaBarang.trim())) return triggerToast('Semua nama barang dalam rincian wajib diisi');
-
+      // Validasi qty
+      if (items.some(i => !i.qty || i.qty < 1)) {
+        return triggerToast('Jumlah barang harus diisi minimal 1');
+      }
       onSave({
         tipe: 'pengeluaran',
         jenisPengeluaran,
@@ -1596,9 +1640,13 @@ function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList,
                   onChange={(e) => setSumberDana(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
                 >
-                  <option value="Infak Jum'at">🕌 Infak Jum'at</option>
+                   {/* Tambahkan opsi kosong ini sebagai placeholder wajib pilih */}
+                  <option value="" disabled>
+                    -- Pilih Sumber Dana --
+                  </option>
+                  <option value="Denda Siswa">📜 Denda Siswa</option>
                   <option value="Dana BOS">🏫 Dana BOS</option>
-                  <option value="Denda Siswa">⚠️ Denda Siswa</option>
+                  <option value="Infak Jum'at">🕌 Infak Jum'at</option>
                   <option value="Lainnya">📦 Lainnya</option>
                 </select>
               </div>
@@ -2100,59 +2148,6 @@ function ModalSwitchRoleWithPin({ onClose, onSwitchRole, currentRole, activeThem
             </button>
           </div>
         </form>
-      </div>
-    </div>
-  );
-}
-
-// 💡 AboutModal - Informasi aplikasi
-function AboutModal({ onClose }) {
-  return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
-      <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl my-auto border border-slate-100 text-slate-800 relative">
-        <button 
-          onClick={onClose}
-          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold flex items-center justify-center text-sm transition-colors"
-        >
-          ✕
-        </button>
-
-        <div className="text-center space-y-2 pt-2">
-          <div className="w-16 h-16 bg-emerald-800 p-2 rounded-2xl mx-auto shadow-md flex items-center justify-center">
-            <img 
-              src={SATSET_BRAND.logoSrc || '/Satset-512.png'} 
-              alt="Logo SATSET" 
-              className="w-full h-full object-contain"
-            />
-          </div>
-          <div>
-            <h3 className="font-black text-xl text-slate-900 tracking-tight">{SATSET_BRAND.namaAplikasi}</h3>
-            <p className="text-[11px] font-bold text-emerald-700 tracking-wide uppercase">{SATSET_BRAND.tagline}</p>
-          </div>
-        </div>
-
-        <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-2 text-xs leading-relaxed text-slate-600">
-          <p className="font-semibold text-slate-800 text-[12px] uppercase tracking-wider">
-            {SATSET_BRAND.kepanjangan}
-          </p>
-          <p className="text-[11.5px] text-justify">
-            {SATSET_BRAND.deskripsiResmi}
-          </p>
-        </div>
-
-        <div className="border-t pt-3 flex justify-between items-center text-[10px] text-slate-400 font-mono">
-          <span>Pengembalian & Sarpras</span>
-          <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-            {SATSET_BRAND.versi}
-          </span>
-        </div>
-
-        <button
-          onClick={onClose}
-          className="w-full py-3 bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs rounded-xl shadow transition-all active:scale-95"
-        >
-          Tutup Informasi
-        </button>
       </div>
     </div>
   );

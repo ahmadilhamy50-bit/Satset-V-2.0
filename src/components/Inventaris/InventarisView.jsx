@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Icons } from '../../lib/initialData';
 import { supabase } from '../../lib/supabaseClient.js';
+
 export default function InventarisView({
   role,
   appData,
@@ -21,15 +22,115 @@ export default function InventarisView({
   setFilterKondisi,
   searchQuery,
   setSearchQuery,
-  filteredInventaris,
-  invCards,
+  filteredInventaris = [],
+  invCards = [],
   setSelectedDetailItem,
   setShowTambahAsetModal,
   setShowMutasiModal,
   setShowInvPdfModal,
   handleShareWhatsApp,
-  fetchRealtimeTransactions
+  triggerToast,
+  fetchRealtimeTransactions,
+  setNotifModal,
 }) {
+  // 💡 State untuk Batch Print
+  const [isBatchPrintMode, setIsBatchPrintMode] = useState(false);
+  const [selectedBatchItems, setSelectedBatchItems] = useState([]);
+
+  // 💡 Fungsi Cetak Label Masal (Diletakkan di InventarisView agar bisa dipanggil tombol masal)
+  const printBatchLabels = (items) => {
+    if (!items || items.length === 0) return;
+
+    const printWindow = window.open('', '_blank', 'width=800,height=600');
+    if (!printWindow) return alert('Izinkan pop-up browser untuk mencetak label.');
+
+    const namaSekolah = appData?.pengaturan?.namaSekolah || 'SMP NEGERI 3 PULAU LAUT TENGAH';
+
+    let labelsHTML = '';
+    items.forEach((item, index) => {
+      const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(item.kodeQr || item.kode_barang)}`;
+      labelsHTML += `
+        <div class="label-item">
+          <div class="label-header">
+            <span class="school-name">${namaSekolah}</span>
+            <span class="tag-badge">INVENTARIS</span>
+          </div>
+          <div class="label-body">
+            <div class="qr-section">
+              <img src="${qrImageUrl}" class="qr-img" />
+              <span class="code-badge">${item.kodeQr || item.kode_barang}</span>
+            </div>
+            <div class="info-section">
+              <span class="sumber-dana-title">SUMBER DANA :</span>
+              <div class="sumber-dana-badge">[ ${item.sumberDana || 'SWAKELOLA'} ]</div>
+              <div class="asset-nama">${item.nama}</div>
+              <div class="info-row"><span class="info-label">Kategori</span>: <span class="info-value">${item.kategori}</span></div>
+              <div class="info-row"><span class="info-label">Lokasi</span>: <span class="info-value">📍 ${item.lokasi}</span></div>
+              <div class="info-row"><span class="info-label">Tahun</span>: <span class="info-value">${item.tahun || '-'}</span></div>
+            </div>
+          </div>
+          <div class="label-footer">ASET RESMI SEKOLAH • DILARANG MENCOPOT/MEMINDAHKAN LABEL TANPA IZIN</div>
+        </div>
+        ${index < items.length - 1 ? '<div class="page-break"></div>' : ''}
+      `;
+    });
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Cetak Label Masal - ${items.length} Aset</title>
+          <style>
+            @page { size: 85.6mm 53.9mm; margin: 0; }
+            * { box-sizing: border-box; }
+            body { 
+              font-family: 'Segoe UI', Arial, sans-serif; 
+              margin: 0; padding: 0; background-color: #ffffff;
+              -webkit-print-color-adjust: exact; print-color-adjust: exact;
+            }
+            .label-item {
+              width: 85.6mm; height: 53.9mm; padding: 3.5mm 4.5mm;
+              border: 1.5pt solid #0f172a; border-radius: 3mm;
+              display: flex; flex-direction: column; justify-content: space-between; 
+              background: #ffffff; margin: 0 auto;
+            }
+            .page-break { page-break-after: always; height: 0; }
+            .label-header {
+              border-bottom: 1pt solid #cbd5e1; padding-bottom: 1.5mm;
+              display: flex; justify-content: space-between; align-items: center;
+            }
+            .school-name { font-size: 8.5pt; font-weight: 900; color: #0f172a; text-transform: uppercase; }
+            .tag-badge { font-size: 5.5pt; font-weight: 800; background: #047857; color: #ffffff; padding: 1pt 4pt; border-radius: 2pt; text-transform: uppercase; }
+            .label-body { display: flex; gap: 3.5mm; align-items: center; margin-top: 1.5mm; margin-bottom: 1.5mm; }
+            .qr-section { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
+            .qr-img { width: 25mm; height: 25mm; object-fit: contain; }
+            .code-badge { font-family: monospace; font-size: 6.5pt; font-weight: 800; background: #f1f5f9; color: #0f172a; padding: 1pt 3pt; border-radius: 2pt; margin-top: 1.5mm; }
+            .info-section { flex: 1; display: flex; flex-direction: column; gap: 1mm; overflow: hidden; }
+            .sumber-dana-title { font-size: 7.5pt; font-weight: 800; color: #64748b; text-transform: uppercase; }
+            .sumber-dana-badge { font-size: 12pt; font-weight: 900; color: #0f172a; border-bottom: 1pt solid #e2e8f0; padding-bottom: 1mm; margin-bottom: 1mm; }
+            .asset-nama { font-size: 9pt; font-weight: 700; color: #334155; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .info-row { font-size: 7.5pt; color: #334155; display: flex; align-items: center; gap: 2pt; }
+            .info-label { font-weight: 600; color: #64748b; width: 14mm; }
+            .info-value { font-weight: 600; color: #0f172a; }
+            .label-footer { border-top: 0.5pt dashed #cbd5e1; padding-top: 1mm; font-size: 5pt; color: #94a3b8; text-align: center; font-weight: 600; text-transform: uppercase; }
+          </style>
+        </head>
+        <body>
+          ${labelsHTML}
+          <script>
+            window.print();
+            setTimeout(() => window.close(), 500);
+          </script>
+        </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+    if (typeof triggerToast === 'function') triggerToast(`🖨️ Mencetak ${items.length} label aset...`);
+  };
+
   return (
     <div className="space-y-4 relative min-h-[500px]">
       <div className="flex justify-between items-center print:hidden">
@@ -40,7 +141,7 @@ export default function InventarisView({
         {role === 'admin' && (
           <button 
             onClick={() => setShowTambahAsetModal(true)}
-            className={`px-3 py-1.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow flex items-center gap-1`}
+            className={`px-3 py-1.5 ${activeTheme?.button || 'bg-blue-600 text-white'} font-bold text-xs rounded-xl shadow flex items-center gap-1`}
           >
             <Icons.Plus size={14} /> Registrasi Aset
           </button>
@@ -82,6 +183,45 @@ export default function InventarisView({
       {/* SUBTAB 1: DAFTAR */}
       {invSubTab === 'daftar' && (
         <div className="space-y-3 pb-12">
+          {/* Tombol Batch Print */}
+          <div className="flex gap-2 items-center mb-2">
+            {!isBatchPrintMode ? (
+              <button
+                onClick={() => setIsBatchPrintMode(true)}
+                className="px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow"
+              >
+                🖨️ Cetak Label Masal
+              </button>
+            ) : (
+              <>
+                <button
+                  onClick={() => {
+                    if (selectedBatchItems.length === 0) {
+                      if (typeof triggerToast === 'function') triggerToast('⚠️ Pilih minimal satu aset untuk dicetak.');
+                      else alert('Pilih minimal satu aset.');
+                      return;
+                    }
+                    printBatchLabels(selectedBatchItems);
+                    setIsBatchPrintMode(false);
+                    setSelectedBatchItems([]);
+                  }}
+                  className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow"
+                >
+                  🖨️ Cetak {selectedBatchItems.length} Label
+                </button>
+                <button
+                  onClick={() => {
+                    setIsBatchPrintMode(false);
+                    setSelectedBatchItems([]);
+                  }}
+                  className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded-xl"
+                >
+                  Batal
+                </button>
+              </>
+            )}
+          </div>
+
           <div className="bg-white p-3 rounded-2xl border border-slate-200 space-y-2">
             <div className="relative">
               <Icons.Search size={16} className="absolute left-3 top-3 text-slate-400" />
@@ -103,7 +243,7 @@ export default function InventarisView({
                   className="w-full p-2 bg-slate-50 border rounded-xl font-semibold text-slate-800"
                 >
                   <option value="semua">Semua Ruangan</option>
-                  {(appData.lokasiList || []).map(lok => (
+                  {(appData?.lokasiList || []).map(lok => (
                     <option key={lok.id} value={lok.nama_lokasi || lok.nama}>{lok.nama_lokasi || lok.nama}</option>
                   ))}
                 </select>
@@ -127,32 +267,59 @@ export default function InventarisView({
 
           <div className="space-y-2.5">
             {filteredInventaris.map((item) => (
-              <div 
-                key={item.id} 
-                onClick={() => setSelectedDetailItem(item)}
-                className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm hover:border-slate-400 transition-colors cursor-pointer space-y-2"
-              >
-                <div className="flex justify-between items-start gap-2">
-                  <div className="flex gap-2.5 items-center min-w-0">
-                    {item.fotoUnit ? (
-                      <img src={item.fotoUnit} alt={item.nama} className="w-11 h-11 object-cover rounded-xl border border-slate-200 shrink-0" />
-                    ) : (
-                      <div className="w-11 h-11 bg-slate-100 rounded-xl flex items-center justify-center text-slate-400 shrink-0">
-                        <Icons.Box size={22} />
+              <div key={item.id} className="flex items-center gap-3 w-full">
+                {/* CHECKBOX */}
+                {isBatchPrintMode && (
+                  <input
+                    type="checkbox"
+                    checked={selectedBatchItems.some(i => i.id === item.id)}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedBatchItems(prev => [...prev, item]);
+                      } else {
+                        setSelectedBatchItems(prev => prev.filter(i => i.id !== item.id));
+                      }
+                    }}
+                    className="w-5 h-5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 shrink-0 cursor-pointer"
+                  />
+                )}
+
+                {/* KARTU ASET */}
+                <div 
+                  onClick={() => {
+                    if (isBatchPrintMode) {
+                      const exists = selectedBatchItems.some(i => i.id === item.id);
+                      if (exists) setSelectedBatchItems(prev => prev.filter(i => i.id !== item.id));
+                      else setSelectedBatchItems(prev => [...prev, item]);
+                    } else {
+                      setSelectedDetailItem(item);
+                    }
+                  }}
+                  className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm hover:border-slate-400 transition-colors cursor-pointer space-y-2 flex-1 min-w-0"
+                >
+                  <div className="flex justify-between items-start gap-2">
+                    <div className="flex gap-2.5 items-center min-w-0">
+                      {item.fotoUnit ? (
+                        <img src={item.fotoUnit} alt={item.nama} className="w-11 h-11 object-cover rounded-xl border border-slate-200 shrink-0" />
+                      ) : (
+                        <div className="w-11 h-11 bg-slate-100 rounded-xl flex items-center justify-center text-slate-400 shrink-0">
+                          <Icons.Box size={22} />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-xs text-slate-800 truncate">{item.nama}</h4>
+                        <p className="text-[11px] text-slate-500 truncate">📍 {item.lokasi}</p>
                       </div>
-                    )}
-                    <div className="min-w-0">
-                      <h4 className="font-bold text-xs text-slate-800 truncate">{item.nama}</h4>
-                      <p className="text-[11px] text-slate-500 truncate">📍 {item.lokasi}</p>
                     </div>
+                    {getKondisiBadge(item.kondisi)}
                   </div>
 
-                  {getKondisiBadge(item.kondisi)}
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 flex justify-between items-center text-[11px]">
-                  <span className="font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded">{item.kodeQr}</span>
-                  <span className="font-bold text-slate-700">Detail & Riwayat →</span>
+                  <div className="pt-2 border-t border-slate-100 flex justify-between items-center text-[11px]">
+                    <span className="font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded">{item.kodeQr}</span>
+                    <span className="font-bold text-slate-700">
+                      {isBatchPrintMode ? (selectedBatchItems.some(i => i.id === item.id) ? '✅ Terpilih' : '⚪ Pilih') : 'Detail & Riwayat →'}
+                    </span>
+                  </div>
                 </div>
               </div>
             ))}
@@ -163,19 +330,19 @@ export default function InventarisView({
       {/* SUBTAB 2: KATALOG */}
       {invSubTab === 'katalog' && (
         <div className="space-y-3">
-          <div className={`${activeTheme.card} text-white p-4 rounded-2xl shadow space-y-1`}>
+          <div className={`${activeTheme?.card || 'bg-slate-800'} text-white p-4 rounded-2xl shadow space-y-1`}>
             <span className="text-[10px] opacity-90 font-medium uppercase">Estimasi Valuasi Aset Sekolah</span>
             <p className="text-xl font-extrabold">
-              Rp {(appData.inventaris || []).reduce((sum, item) => sum + (item.hargaPerolehan || item.harga || 0), 0).toLocaleString('id-ID')}
+              Rp {(appData?.inventaris || []).reduce((sum, item) => sum + (item.hargaPerolehan || item.harga || 0), 0).toLocaleString('id-ID')}
             </p>
-            <p className="text-[10px] opacity-90">{(appData.inventaris || []).length} Total Unit Fisik Terdaftar</p>
+            <p className="text-[10px] opacity-90">{(appData?.inventaris || []).length} Total Unit Fisik Terdaftar</p>
           </div>
 
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Katalog Jenis Barang</h3>
             <div className="space-y-2">
-              {Array.from(new Set((appData.inventaris || []).map(i => i.nama))).map((namaBarang, idx) => {
-                const itemsOfBarang = (appData.inventaris || []).filter(i => i.nama === namaBarang);
+              {Array.from(new Set((appData?.inventaris || []).map(i => i.nama))).map((namaBarang, idx) => {
+                const itemsOfBarang = (appData?.inventaris || []).filter(i => i.nama === namaBarang);
                 const totalValuasi = itemsOfBarang.reduce((s, i) => s + (i.hargaPerolehan || i.harga || 0), 0);
 
                 return (
@@ -186,7 +353,7 @@ export default function InventarisView({
                     </div>
                     <div className="text-right">
                       <span className="font-bold text-slate-800 block">Rp {totalValuasi.toLocaleString('id-ID')}</span>
-                      <span className={`text-[9px] ${activeTheme.badge} px-1.5 py-0.5 rounded font-bold`}>Active Catalog</span>
+                      <span className={`text-[9px] ${activeTheme?.badge || 'bg-slate-100'} px-1.5 py-0.5 rounded font-bold`}>Active Catalog</span>
                     </div>
                   </div>
                 );
@@ -211,7 +378,7 @@ export default function InventarisView({
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Log Riwayat Perpindahan Lokasi</h3>
             <div className="space-y-2.5">
-              {(appData.mutasiAsetHistory || []).map((mut) => (
+              {(appData?.mutasiAsetHistory || []).map((mut) => (
                 <div key={mut.id} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-xs">
                   <div className="flex justify-between items-center font-bold text-slate-800">
                     <span>{mut.namaBarang}</span>
@@ -235,7 +402,6 @@ export default function InventarisView({
         <div className="space-y-4">
           {invViewMode === 'master' && (
             <div className="space-y-4">
-              {/* Filter Segmen Rekap */}
               <div className="grid grid-cols-4 gap-1 bg-slate-200 p-1 rounded-xl text-[10px] font-bold">
                 <button
                   onClick={() => setInvSegment('semesteran')}
@@ -264,7 +430,6 @@ export default function InventarisView({
               </div>
 
               {invSegment === 'penghapusan' ? (
-                /* TAMPILAN KHUSUS SEGMEN PENGHAPUSAN */
                 <div className="space-y-3">
                   <div className="bg-rose-50 border border-rose-200 p-3.5 rounded-2xl flex justify-between items-center gap-2">
                     <div>
@@ -273,7 +438,7 @@ export default function InventarisView({
                     </div>
                     <button
                       onClick={() => {
-                        const itemsHapus = (appData.inventaris || []).filter(i => (i.kondisi || '').toLowerCase().includes('dihapus'));
+                        const itemsHapus = (appData?.inventaris || []).filter(i => (i.kondisi || '').toLowerCase().includes('dihapus'));
                         printOfficialPdf({ title: 'Berita Acara Penghapusan Aset', itemList: itemsHapus }, appData, 'penghapusan');
                       }}
                       className="px-3 py-2 bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs rounded-xl shadow flex items-center gap-1 shrink-0"
@@ -283,8 +448,8 @@ export default function InventarisView({
                   </div>
 
                   <div className="space-y-2">
-                    {(appData.inventaris || []).filter(i => (i.kondisi || '').toLowerCase().includes('dihapus')).length > 0 ? (
-                      (appData.inventaris || []).filter(i => (i.kondisi || '').toLowerCase().includes('dihapus')).map((item) => (
+                    {(appData?.inventaris || []).filter(i => (i.kondisi || '').toLowerCase().includes('dihapus')).length > 0 ? (
+                      (appData?.inventaris || []).filter(i => (i.kondisi || '').toLowerCase().includes('dihapus')).map((item) => (
                         <div key={item.id} className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm flex justify-between items-center text-xs">
                           <div>
                             <span className="font-mono text-[9px] font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">{item.kodeQr}</span>
@@ -310,7 +475,6 @@ export default function InventarisView({
                   </div>
                 </div>
               ) : (
-                /* TAMPILAN KARTU REKAP REGULER (SEMESTER/TAHUNAN/KIR) */
                 <div className="space-y-3">
                   <p className="text-[10px] font-bold text-slate-500 uppercase">
                     Pilih Kartu Periode / KIR Untuk Buka Rincian Aset & Unduh PDF:
@@ -335,7 +499,7 @@ export default function InventarisView({
                             <h4 className="font-extrabold text-xs text-slate-800 group-hover:text-emerald-700">{card.title}</h4>
                             <p className="text-[10px] text-slate-500">{card.subtitle}</p>
                           </div>
-                          <span className={`px-2.5 py-1 ${activeTheme.badge} rounded-full text-[10px] font-extrabold shrink-0`}>
+                          <span className={`px-2.5 py-1 ${activeTheme?.badge || 'bg-slate-100'} rounded-full text-[10px] font-extrabold shrink-0`}>
                             Lihat Aset →
                           </span>
                         </div>
@@ -446,10 +610,10 @@ export default function InventarisView({
       )}
 
       {/* FAB (+) for Inventaris */}
-      {role === 'admin' && invSubTab === 'daftar' && (
+      {(role === 'admin' || role === 'bendahara') && invSubTab === 'daftar' && (
         <button
           onClick={() => setShowTambahAsetModal(true)}
-          className={`fixed sm:absolute bottom-24 right-4 z-40 w-12 h-12 ${activeTheme.button} rounded-full shadow-2xl flex items-center justify-center transition-transform active:scale-95 border-2 border-white print:hidden`}
+          className={`fixed sm:absolute bottom-24 right-4 z-40 w-12 h-12 ${activeTheme?.button || 'bg-blue-600 text-white'} rounded-full shadow-2xl flex items-center justify-center transition-transform active:scale-95 border-2 border-white print:hidden`}
           title="Tambah Direct Aset"
         >
           <Icons.Plus size={24} />
@@ -499,11 +663,12 @@ const getKondisiBadge = (kondisiRaw) => {
 };
 
 // 💡 ModalDetailAset - Detail aset dengan QR
-function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, triggerToast, fetchRealtimeTransactions }) {
+function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, triggerToast, fetchRealtimeTransactions, setNotifModal }) {
   if (!item) return null;
 
   const [isEditing, setIsEditing] = useState(false);
   const [historyList, setHistoryList] = useState([]);
+
   useEffect(() => {
     async function fetchHistory() {
       if (!item || !item.id) return;
@@ -514,7 +679,6 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
         .eq('inventaris_id', item.id)
         .order('tgl_perubahan', { ascending: false });
 
-      // ✅ Gunakan struktur if-else seperti ini:
       if (error) {
         console.error('❌ Error fetch history:', error.message);
       } else {
@@ -539,9 +703,7 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
     const timestampSekarang = new Date().toISOString();
 
     try {
-      const selectedLok = (appData.lokasiList || []).find(l => l.id === lokasiId);
-      const namaLokasiBaru = selectedLok?.nama_lokasi || item.lokasi;
-
+      const selectedLok = (appData?.lokasiList || []).find(l => l.id === lokasiId);
       let kondisiDb = 'Baik';
       if (kondisi === 'rusak' || kondisi === 'rusak berat') kondisiDb = 'Rusak Berat';
       else if (kondisi === 'perbaikan' || kondisi === 'rusak ringan') kondisiDb = 'Rusak Ringan';
@@ -573,9 +735,7 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
 
       if (historyError) throw historyError;
 
-      // ==========================================================
-      // --- TAMBAHKAN BAGIAN INI (Mencatat Aktivitas) ---
-      // ==========================================================
+      // 3. LOG AKTIVITAS
       const aktivitasPayload = {
         jenis: 'inventaris',
         ikon: '📦',
@@ -584,14 +744,14 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
         waktu: timestampSekarang,
         created_at: timestampSekarang,
       };
+
       const { error: aktivitasError } = await supabase
         .from('aktivitas')
         .insert([aktivitasPayload]);
 
       if (aktivitasError) console.error('Gagal mencatat aktivitas:', aktivitasError);
-      // ==========================================================
 
-      // 3. FETCH ULANG DATA INVENTARIS DARI SUPABASE
+      // 4. FETCH ULANG DATA
       const { data: freshData, error: fetchError } = await supabase
         .from('inventaris')
         .select('*, lokasi(nama_lokasi)')
@@ -600,7 +760,6 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
 
       if (fetchError) throw fetchError;
 
-      // 4. UPDATE STATE APP DENGAN DATA TERBARU
       if (freshData) {
         const formattedAsset = {
           id: freshData.id,
@@ -616,26 +775,33 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
           foto: freshData.qr_code_url || null
         };
 
-        setAppData(prev => ({
-          ...prev,
-          inventaris: (prev.inventaris || []).map(inv => 
-            inv.id === item.id ? formattedAsset : inv
-          )
-        }));
+        if (typeof setAppData === 'function') {
+          setAppData(prev => ({
+            ...prev,
+            inventaris: (prev.inventaris || []).map(inv => 
+              inv.id === item.id ? formattedAsset : inv
+            )
+          }));
+        }
 
         if (typeof fetchRealtimeTransactions === 'function') {
-          await fetchRealtimeTransactions(); // Refresh dashboard & aktivitas
+          await fetchRealtimeTransactions();
         }
-        await new Promise(resolve => setTimeout(resolve, 500));
 
         onClose();
       }
 
-      triggerToast('✅ Status & Kondisi Aset Berhasil Diperbarui!');
+      setNotifModal({
+        isOpen: true,
+        message: 'Status & Kondisi Aset Berhasil Diperbarui!',
+        type: 'success'
+      });
 
     } catch (err) {
       console.error('Error Update Aset:', err);
-      triggerToast(`⚠️ Gagal memperbarui aset: ${err.message || 'Cek koneksi'}`);
+      if (typeof triggerToast === 'function') {
+        triggerToast(`⚠️ Gagal memperbarui aset: ${err.message || 'Cek koneksi'}`);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -653,24 +819,26 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
 
       if (error) throw error;
 
-      setAppData(prev => ({
-        ...prev,
-        inventaris: (prev.inventaris || []).map(inv => 
-          inv.id === item.id ? { ...inv, kondisi: 'dihapuskan' } : inv
-        )
-      }));
+      if (typeof setAppData === 'function') {
+        setAppData(prev => ({
+          ...prev,
+          inventaris: (prev.inventaris || []).map(inv => 
+            inv.id === item.id ? { ...inv, kondisi: 'dihapuskan' } : inv
+          )
+        }));
+      }
 
-      triggerToast('🗑️ Aset Berhasil Ditandai Dihapuskan!');
+      if (typeof triggerToast === 'function') triggerToast('🗑️ Aset Berhasil Ditandai Dihapuskan!');
       onClose();
     } catch (err) {
       console.error('Error Hapus Aset:', err);
-      triggerToast('❌ Gagal mengusulkan penghapusan aset.');
+      if (typeof triggerToast === 'function') triggerToast('❌ Gagal mengusulkan penghapusan aset.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handlePrintLabel = () => {
+  const handlePrintSingleLabel = () => {
     const printWindow = window.open('', '_blank', 'width=650,height=450');
     if (!printWindow) return alert('Izinkan pop-up di browser untuk mencetak label.');
 
@@ -751,7 +919,7 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
                 <div class="asset-nama" title="${item.nama}">${item.nama}</div>
                 <div class="info-row"><span class="info-label">Kategori</span>: <span class="info-value">${item.kategori}</span></div>
                 <div class="info-row"><span class="info-label">Lokasi</span>: <span class="info-value">📍 ${item.lokasi}</span></div>
-                <div class="info-row"><span class="info-label">Tahun</span>: <span class="info-value">${item.tahun}</span></div>
+                <div class="info-row"><span class="info-label">Tahun</span>: <span class="info-value">${item.tahun || '-'}</span></div>
               </div>
             </div>
             <div class="label-footer">
@@ -802,7 +970,6 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
               <p className="text-[11px] text-slate-500 font-medium">Kategori: {item.kategori}</p>
             </div>
 
-            {/* Tambahkan di bawah Kategori */}
             <div className="grid grid-cols-2 gap-2 mt-2 text-[11px]">
               <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
                 <span className="text-[9px] text-slate-400 font-bold block uppercase">Tahun Pengadaan</span>
@@ -872,7 +1039,7 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
                 </button>
                 <button
                   type="button"
-                  onClick={handlePrintLabel}
+                  onClick={handlePrintSingleLabel}
                   className="py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl shadow flex items-center justify-center gap-1"
                 >
                   <span>🖨️</span> Cetak Stiker
@@ -891,7 +1058,7 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
                 <button
                   type="button"
                   onClick={onClose}
-                  className={`py-2.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow`}
+                  className={`py-2.5 ${activeTheme?.button || 'bg-blue-600 text-white'} font-bold text-xs rounded-xl shadow`}
                 >
                   Tutup
                 </button>
@@ -926,7 +1093,7 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
                 className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
               >
                 <option value="">-- Tetap di Ruangan Saat Ini ({item.lokasi}) --</option>
-                {(appData.lokasiList || []).map((lok) => (
+                {(appData?.lokasiList || []).map((lok) => (
                   <option key={lok.id} value={lok.id}>{lok.nama_lokasi}</option>
                 ))}
               </select>
@@ -954,7 +1121,7 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className={`py-2.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow ${isSubmitting ? 'opacity-70 cursor-not-allowed' : ''}`}
+                className={`py-2.5 ${activeTheme?.button || 'bg-blue-600 text-white'} font-bold text-xs rounded-xl shadow ${isSubmitting ? 'opacity-70 cursor-not-allowed' : ''}`}
               >
                 {isSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
               </button>

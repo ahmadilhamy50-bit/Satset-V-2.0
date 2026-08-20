@@ -172,7 +172,7 @@ export default function SetelView({
   // ============================================
   // 💰 FUNGSI SAVE SALDO AWAL
   // ============================================
-  const handleSaveSaldoAwal = () => {
+  const handleSaveSaldoAwal = async () => {
     // 1. Verifikasi PIN Otorisasi
     if (inputPin !== '757580') {
       alert('⚠️ PIN Otorisasi Salah! Perubahan saldo ditolak.');
@@ -184,73 +184,43 @@ export default function SetelView({
       return;
     }
 
-    const saldoOpsLama = appData?.kas?.operasional || 0;
-    const saldoInfakLama = appData?.kas?.infak || 0;
+    try {
+      // 1. Update saldo di tabel kas Supabase
+      const saldoOpsBaru = Number(tempKasOps);
+      const saldoInfakBaru = Number(tempKasInfak);
 
-    const selisihOps = Number(tempKasOps) - saldoOpsLama;
-    const selisihInfak = Number(tempKasInfak) - saldoInfakLama;
+      const { error: updateOpsErr } = await supabase
+        .from('kas')
+        .update({ saldo: saldoOpsBaru })
+        .eq('kode_kas', 'KAS-OPS');
 
-    const newAuditTransactions = [];
-    const tglHariIni = new Date().toISOString().split('T')[0];
+      if (updateOpsErr) throw updateOpsErr;
 
-    // 2. Buat Jurnal Penyesuaian Kas Operasional jika ada selisih
-    if (selisihOps !== 0) {
-      newAuditTransactions.push({
-        id: 'trx-adj-ops-' + Date.now(),
-        no: `ADJ-OPS/${Date.now().toString().slice(-4)}`,
-        tipe: selisihOps > 0 ? 'penerimaan' : 'pengeluaran',
-        jenisPengeluaran: 'penyesuaian',
-        sumber: 'Kas Operasional',
-        nominal: Math.abs(selisihOps),
-        tgl: tglHariIni,
-        ket: `[AUDIT ADJUSTMENT] ${alasanPenyesuaian} (Selisih: Rp ${selisihOps.toLocaleString('id-ID')})`,
-        detailKas: 'Kas Operasional'
-      });
+      const { error: updateInfakErr } = await supabase
+        .from('kas')
+        .update({ saldo: saldoInfakBaru })
+        .eq('kode_kas', 'KAS-INFAK');
+
+      if (updateInfakErr) throw updateInfakErr;
+
+      // 2. Update State React & LocalStorage
+      setAppData((prev) => ({
+        ...prev,
+        kas: { operasional: saldoOpsBaru, infak: saldoInfakBaru }
+      }));
+
+      // Reset form modal
+      setShowSaldoModal(false);
+      setInputPin('');
+      setAlasanPenyesuaian('');
+      triggerToast('✅ Saldo awal kas berhasil diperbarui!');
+
+    } catch (err) {
+      console.error('Gagal simpan saldo ke Supabase:', err);
+      alert(`⚠️ Gagal menyimpan: ${err.message || 'Cek koneksi'}`);
     }
-
-    // 3. Buat Jurnal Penyesuaian Kas Infak jika ada selisih
-    if (selisihInfak !== 0) {
-      newAuditTransactions.push({
-        id: 'trx-adj-inf-' + Date.now(),
-        no: `ADJ-INF/${Date.now().toString().slice(-4)}`,
-        tipe: selisihInfak > 0 ? 'penerimaan' : 'pengeluaran',
-        jenisPengeluaran: 'penyesuaian',
-        sumber: 'Infak',
-        nominal: Math.abs(selisihInfak),
-        tgl: tglHariIni,
-        ket: `[AUDIT ADJUSTMENT] ${alasanPenyesuaian} (Selisih: Rp ${selisihInfak.toLocaleString('id-ID')})`,
-        detailKas: 'Kas Infak'
-      });
-    }
-
-    // 4. Update Data Aplikasi
-    setAppData((prev) => ({
-      ...prev,
-      kas: {
-        operasional: Number(tempKasOps),
-        infak: Number(tempKasInfak)
-      },
-      transaksi: [...newAuditTransactions, ...prev.transaksi],
-      aktivitasTerkini: [
-        {
-          id: 'akt-adj-' + Date.now(),
-          jenis: 'keuangan',
-          ikon: '⚖️',
-          judul: 'Penyesuaian Saldo Kas Manual',
-          deskripsi: `Oleh Admin. Alasan: ${alasanPenyesuaian}`,
-          waktu: 'Baru saja'
-        },
-        ...prev.aktivitasTerkini
-      ]
-    }));
-
-    // Reset form modal
-    setShowSaldoModal(false);
-    setInputPin('');
-    setAlasanPenyesuaian('');
-    alert('✅ Saldo berhasil disesuaikan dan dicatat dalam Jurnal Audit!');
   };
-
+  
   // ============================================
   // 📝 RENDER KOMPONEN
   // ============================================

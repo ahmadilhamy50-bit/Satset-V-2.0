@@ -859,7 +859,6 @@ function ModalBuatWO({ onClose, onSave, inventarisList = [], requesterList = [],
             <input
               type="file"
               accept="image/*"
-              capture="environment"
               onChange={handleFotoBeforeChange}
               disabled={isCompressing}
               className="w-full text-[10px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-slate-800 file:text-white hover:file:bg-slate-900"
@@ -982,7 +981,6 @@ function ModalSelesaiWO({ wo, onClose, onSave, activeTheme, triggerToast }) {
             <input
               type="file"
               accept="image/*"
-              capture="environment"
               onChange={handleFotoAfterChange}
               disabled={isCompressing}
               className="w-full text-[10px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-emerald-700 file:text-white hover:file:bg-emerald-800"
