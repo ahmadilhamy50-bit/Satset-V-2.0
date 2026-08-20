@@ -235,18 +235,17 @@ export default function SetelView({
 
       // 💡 5. Update state React agar UI slider tetap sinkron
       // Simpan rasio_infak_operasional dari DB sebagai rasioOpsPct di React
-      setAppData(prev => ({
+       setAppData(prev => ({
         ...prev,
         pengaturan: {
-          ...prev.pengaturan,
           id: savedData.id,
-          namaSekolah: savedData.nama_sekolah,
-          namaKepsek: savedData.nama_kepsek,
-          nipKepsek: savedData.nip_kepsek,
-          namaPengelola: savedData.nama_pengelola,
-          nipPengelola: savedData.nip_pengelola,
+          namaSekolah: savedData.nama_sekolah || '',
+          namaKepsek: savedData.nama_kepsek || '',
+          nipKepsek: savedData.nip_kepsek || '',
+          namaPengelola: savedData.nama_pengelola || '',
+          nipPengelola: savedData.nip_pengelola || '',
           // KONVERSI: DB simpan Infak, React butuh Ops
-          rasioOpsPct: 100 - Number(savedData.rasio_infak_operasional) 
+          rasioOpsPct: 100 - Number(savedData.rasio_infak_operasional)
         }
       }));
 
