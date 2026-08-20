@@ -249,13 +249,40 @@ export default function App() {
   }, []);
 
   // 💡 Ambil data pengaturan dari Supabase saat aplikasi dimuat
+  // 💡 Ambil data pengaturan dari Supabase saat aplikasi dimuat & petakan ke camelCase
   useEffect(() => {
     async function fetchPengaturan() {
-      const { data, error } = await supabase.from('pengaturan').select('*').single();
-      if (!error && data) {
-        setAppData(prev => ({ ...prev, pengaturan: data }));
+      try {
+        const { data, error } = await supabase
+          .from('pengaturan')
+          .select('*')
+          .limit(1)
+          .maybeSingle();
+
+        if (!error && data) {
+          // Hitung persentase Kas Ops dari nilai rasio_infak_operasional database
+          const porsiInfak = Number(data.rasio_infak_operasional ?? 70);
+          const porsiOps = 100 - porsiInfak;
+
+          setAppData(prev => ({
+            ...prev,
+            pengaturan: {
+              id: data.id,
+              namaSekolah: data.nama_sekolah || '',
+              namaKepsek: data.nama_kepsek || '',
+              nipKepsek: data.nip_kepsek || '',
+              namaPengelola: data.nama_pengelola || '',
+              nipPengelola: data.nip_pengelola || '',
+              // Mapping rasio infak DB kembali ke rasioOpsPct untuk React
+              rasioOpsPct: porsiOps 
+            }
+          }));
+        }
+      } catch (err) {
+        console.error('Gagal memuat pengaturan:', err);
       }
     }
+
     fetchPengaturan();
   }, []);
 

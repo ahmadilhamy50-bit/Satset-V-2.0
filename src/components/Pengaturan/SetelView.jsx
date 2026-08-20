@@ -249,6 +249,17 @@ export default function SetelView({
         }
       }));
 
+      // 💡 6. SIMPAN KE LOCAL STORAGE AGAR TAHAN REFRESH
+      localStorage.setItem('satset_pengaturan', JSON.stringify({
+        id: savedData.id,
+        namaSekolah: savedData.nama_sekolah || '',
+        namaKepsek: savedData.nama_kepsek || '',
+        nipKepsek: savedData.nip_kepsek || '',
+        namaPengelola: savedData.nama_pengelola || '',
+        nipPengelola: savedData.nip_pengelola || '',
+        rasioOpsPct: 100 - Number(savedData.rasio_infak_operasional)
+      }));
+
       setIsEditProfil(false);
       if (typeof triggerToast === 'function') {
         triggerToast('✅ Profil sekolah & nisbah infak berhasil disimpan!');
