@@ -248,6 +248,17 @@ export default function App() {
     fetchInventarisData();
   }, []);
 
+  // 💡 Ambil data pengaturan dari Supabase saat aplikasi dimuat
+  useEffect(() => {
+    async function fetchPengaturan() {
+      const { data, error } = await supabase.from('pengaturan').select('*').single();
+      if (!error && data) {
+        setAppData(prev => ({ ...prev, pengaturan: data }));
+      }
+    }
+    fetchPengaturan();
+  }, []);
+
   // 💡 EFFECT 6: Handle back button (popstate)
   useEffect(() => {
     window.history.pushState({ tab: activeTab }, '', `#${activeTab}`);
@@ -556,7 +567,14 @@ export default function App() {
 
         // LOGIKA SPLIT: Jika sumber dana adalah Infak
         if (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak") {
-          const infakAmount = Math.round(nominalIn * 0.7);
+          const { data: pengaturanData } = await supabase
+            .from('pengaturan')
+            .select('rasio_infak_operasional')
+            .single();
+
+          // 2. Konversi ke persentase (misal 70% infak, 30% ops)
+          const rasioInfak = pengaturanData?.rasio_infak_operasional || 70;
+          const infakAmount = Math.round(nominalIn * (rasioInfak / 100));
           const opsAmount = nominalIn - infakAmount;
 
           dataToInsert = [

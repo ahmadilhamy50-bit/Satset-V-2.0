@@ -1,7 +1,7 @@
 // ============================================================
 // 📁 helpers/pdfGenerator.js
 // 📝 DESKRIPSI: Helper untuk cetak/unduh laporan PDF
-// ============================================================// 
+// ============================================================
 
 export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') => {
   const printWin = window.open('', '_blank', 'width=850,height=900');
@@ -288,82 +288,144 @@ export const printOfficialPdf = (reportCard, appData, tipeLaporan = 'keuangan') 
         ` : ''}
 
         ${isKeuangan ? `
-          <div class="sec-head-ops">
+          <div class="sec-head-ops" style="margin-bottom: 8px;">
             <span>BAGIAN 1: RINCIAN KAS OPERASIONAL</span>
-            <span>Saldo Awal Periode: Rp ${saldoAwalOps.toLocaleString('id-ID')}</span>
           </div>
-          <div style="height: 8px;"></div>
+          
           <table>
             <thead>
               <tr>
                 <th style="width: 25px;" class="text-center">No</th>
-                <th style="width: 95px;">Kode TRX</th>
+                <th style="width: 85px;">Kode TRX</th>
                 <th>Uraian Transaksi</th>
-                <th style="width: 85px;" class="text-right">Pemasukan</th>
-                <th style="width: 85px;" class="text-right">Pengeluaran</th>
+                <th style="width: 80px;" class="text-right">Pemasukan</th>
+                <th style="width: 80px;" class="text-right">Pengeluaran</th>
+                <th style="width: 100px;" class="text-right">Saldo</th>
               </tr>
             </thead>
             <tbody>
-              ${(reportCard?.trxListOps || []).length > 0 ? (reportCard.trxListOps).map((t, i) => `
-                <tr>
-                  <td class="text-center">${i + 1}</td>
-                  <td class="font-mono">${t.no}</td>
-                  <td>${t.ket}</td>
-                  <td class="text-right" style="color:#047857; font-weight:700;">
-                    ${t.tipe === 'penerimaan' ? (t.nominal || 0).toLocaleString('id-ID') : '-'}
-                  </td>
-                  <td class="text-right" style="color:#b91c1c; font-weight:700;">
-                    ${t.tipe === 'pengeluaran' ? (t.nominal || t.totalNominal || 0).toLocaleString('id-ID') : '-'}
-                  </td>
-                </tr>
-              `).join('') : '<tr><td colSpan="5" class="text-center" style="font-style:italic; color:#94a3b8;">Tidak ada transaksi operasional pada periode ini.</td></tr>'}
+              ${(reportCard?.trxListOps || []).length > 0 ? (() => {
+                let currentSaldo = saldoAwalOps;
+                let rows = '';
+                
+                // 1. Baris Saldo Awal
+                rows += `
+                  <tr style="font-weight: bold; background-color: #f8fafc;">
+                    <td class="text-center"></td>
+                    <td style="font-family: monospace; font-weight: 700;">Saldo Awal</td>
+                    <td>Saldo Awal Periode</td>
+                    <td class="text-right"></td>
+                    <td class="text-right"></td>
+                    <td class="text-right" style="font-weight: 700;">Rp ${currentSaldo.toLocaleString('id-ID')}</td>
+                  </tr>
+                `;
+
+                // 2. Loop Transaksi
+                reportCard.trxListOps.forEach((t, i) => {
+                  const nominal = t.nominal || t.totalNominal || 0;
+                  if (t.tipe === 'penerimaan') {
+                    currentSaldo += nominal;
+                  } else {
+                    currentSaldo -= nominal;
+                  }
+                  rows += `
+                    <tr>
+                      <td class="text-center">${i + 1}</td>
+                      <td class="font-mono">${t.no}</td>
+                      <td>${t.ket}</td>
+                      <td class="text-right" style="color:#047857; font-weight:700;">
+                        ${t.tipe === 'penerimaan' ? nominal.toLocaleString('id-ID') : '-'}
+                      </td>
+                      <td class="text-right" style="color:#b91c1c; font-weight:700;">
+                        ${t.tipe === 'pengeluaran' ? nominal.toLocaleString('id-ID') : '-'}
+                      </td>
+                      <td class="text-right" style="font-weight: 700;">Rp ${currentSaldo.toLocaleString('id-ID')}</td>
+                    </tr>
+                  `;
+                });
+
+                // 3. Baris Saldo Akhir (jika ada transaksi)
+                rows += `
+                  <tr style="background-color: #d1fae5; font-weight: bold;">
+                    <td class="text-center"></td>
+                    <td colspan="4" style="color: #065f46;">SALDO AKHIR PERIODE</td>
+                    <td class="text-right" style="color: #065f46;">Rp ${currentSaldo.toLocaleString('id-ID')}</td>
+                  </tr>
+                `;
+                return rows;
+              })() : '<tr><td colSpan="6" class="text-center" style="font-style:italic; color:#94a3b8;">Tidak ada transaksi operasional pada periode ini.</td></tr>'}
             </tbody>
           </table>
-          <div style="height: 8px;"></div>
-          <div class="subtotal-box-ops">
-            <span>SALDO AKHIR KAS OPERASIONAL:</span>
-            <span>Rp ${saldoAkhirOps.toLocaleString('id-ID')}</span>
-          </div>
-
           <div style="height: 18px;"></div>
 
-          <div class="sec-head-infak">
+          <div class="sec-head-infak" style="margin-bottom: 8px;">
             <span>BAGIAN 2: RINCIAN KAS INFAK</span>
-            <span>Saldo Awal Periode: Rp ${saldoAwalInfak.toLocaleString('id-ID')}</span>
           </div>
-          <div style="height: 8px;"></div>
+          
           <table>
             <thead>
               <tr>
                 <th style="width: 25px;" class="text-center">No</th>
-                <th style="width: 95px;">Kode TRX</th>
+                <th style="width: 85px;">Kode TRX</th>
                 <th>Uraian Transaksi</th>
-                <th style="width: 85px;" class="text-right">Pemasukan</th>
-                <th style="width: 85px;" class="text-right">Pengeluaran</th>
+                <th style="width: 80px;" class="text-right">Pemasukan</th>
+                <th style="width: 80px;" class="text-right">Pengeluaran</th>
+                <th style="width: 100px;" class="text-right">Saldo</th>
               </tr>
             </thead>
             <tbody>
-              ${(reportCard?.trxListInfak || []).length > 0 ? (reportCard.trxListInfak).map((t, i) => `
-                <tr>
-                  <td class="text-center">${i + 1}</td>
-                  <td class="font-mono">${t.no}</td>
-                  <td>${t.ket}</td>
-                  <td class="text-right" style="color:#047857; font-weight:700;">
-                    ${t.tipe === 'penerimaan' ? (t.nominal || 0).toLocaleString('id-ID') : '-'}
-                  </td>
-                  <td class="text-right" style="color:#b91c1c; font-weight:700;">
-                    ${t.tipe === 'pengeluaran' ? (t.nominal || t.totalNominal || 0).toLocaleString('id-ID') : '-'}
-                  </td>
-                </tr>
-              `).join('') : '<tr><td colSpan="5" class="text-center" style="font-style:italic; color:#94a3b8;">Tidak ada transaksi infak pada periode ini.</td></tr>'}
+              ${(reportCard?.trxListInfak || []).length > 0 ? (() => {
+                let currentSaldo = saldoAwalInfak;
+                let rows = '';
+                
+                // 1. Baris Saldo Awal
+                rows += `
+                  <tr style="font-weight: bold; background-color: #f8fafc;">
+                    <td class="text-center"></td>
+                    <td style="font-family: monospace; font-weight: 700;">Saldo Awal</td>
+                    <td>Saldo Awal Periode</td>
+                    <td class="text-right"></td>
+                    <td class="text-right"></td>
+                    <td class="text-right" style="font-weight: 700;">Rp ${currentSaldo.toLocaleString('id-ID')}</td>
+                  </tr>
+                `;
+
+                // 2. Loop Transaksi
+                reportCard.trxListInfak.forEach((t, i) => {
+                  const nominal = t.nominal || t.totalNominal || 0;
+                  if (t.tipe === 'penerimaan') {
+                    currentSaldo += nominal;
+                  } else {
+                    currentSaldo -= nominal;
+                  }
+                  rows += `
+                    <tr>
+                      <td class="text-center">${i + 1}</td>
+                      <td class="font-mono">${t.no}</td>
+                      <td>${t.ket}</td>
+                      <td class="text-right" style="color:#047857; font-weight:700;">
+                        ${t.tipe === 'penerimaan' ? nominal.toLocaleString('id-ID') : '-'}
+                      </td>
+                      <td class="text-right" style="color:#b91c1c; font-weight:700;">
+                        ${t.tipe === 'pengeluaran' ? nominal.toLocaleString('id-ID') : '-'}
+                      </td>
+                      <td class="text-right" style="font-weight: 700;">Rp ${currentSaldo.toLocaleString('id-ID')}</td>
+                    </tr>
+                  `;
+                });
+
+                // 3. Baris Saldo Akhir
+                rows += `
+                  <tr style="background-color: #d1fae5; font-weight: bold;">
+                    <td class="text-center"></td>
+                    <td colspan="4" style="color: #065f46;">SALDO AKHIR PERIODE</td>
+                    <td class="text-right" style="color: #065f46;">Rp ${currentSaldo.toLocaleString('id-ID')}</td>
+                  </tr>
+                `;
+                return rows;
+              })() : '<tr><td colSpan="6" class="text-center" style="font-style:italic; color:#94a3b8;">Tidak ada transaksi infak pada periode ini.</td></tr>'}
             </tbody>
           </table>
-          <div style="height: 8px;"></div>
-          <div class="subtotal-box-infak">
-            <span>SALDO AKHIR KAS INFAK:</span>
-            <span>Rp ${saldoAkhirInfak.toLocaleString('id-ID')}</span>
-          </div>
-
           <div style="height: 14px;"></div>
 
           <div class="grand-total-box">

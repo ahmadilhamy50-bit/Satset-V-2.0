@@ -29,7 +29,8 @@ export default function SetelView({
   triggerToast // ✅ TAMBAHKAN PROPS triggerToast
 }) {
   const restoreFileInputRef = useRef(null);
-  
+
+  const [isEditProfil, setIsEditProfil] = useState(false);
   // State untuk Modal Ubah Saldo Kas
   const [showSaldoModal, setShowSaldoModal] = useState(false);
   const [tempKasOps, setTempKasOps] = useState(appData?.kas?.operasional || 0);
@@ -47,7 +48,7 @@ export default function SetelView({
   // ✅ TAMBAHKAN: State untuk loading
   const [isResetting, setIsResetting] = useState(false);
 
-    // ============================================
+  // ============================================
   // 🗑️ FUNGSI RESET DATA DEMO (VERSI AMAN)
   // ============================================
   const handleResetDemoData = async () => {
@@ -170,6 +171,99 @@ export default function SetelView({
   };
 
   // ============================================
+  // 🗑️ FUNGSI handleSaveProfil
+  // ============================================
+  const handleSaveProfil = async () => {
+    try {
+      const profil = appData?.pengaturan || {};
+
+      // 💡 1. Ambil nilai slider (Porsi Kas Ops) dan konversi ke Porsi Infak
+      const rasioOps = Number(profil.rasioOpsPct ?? 30); // default 30%
+      const rasioInfak = Math.max(0, Math.min(100, 100 - rasioOps)); // porsi infak
+
+      // 💡 2. Susun Payload. Kunci: Hanya kolom yang ada di tabel Supabase!
+      // - rasio_infak_operasional diisi dengan porsi infak
+      // - TIDAK mengirim rasio_ops_pct (kolom ini tidak ada di database)
+      const payload = {
+        nama_sekolah: profil.namaSekolah || '',
+        nama_kepsek: profil.namaKepsek || '',
+        nip_kepsek: profil.nipKepsek || '',
+        nama_pengelola: profil.namaPengelola || '',
+        nip_pengelola: profil.nipPengelola || '',
+        rasio_infak_operasional: rasioInfak,
+        // updated_at akan diisi otomatis oleh Supabase
+      };
+
+      let targetId = profil.id;
+
+      // 💡 3. Jika ID belum ada di state, cari ID dari database
+      if (!targetId) {
+        const { data: existingData } = await supabase
+          .from('pengaturan')
+          .select('id')
+          .limit(1)
+          .maybeSingle();
+
+        if (existingData?.id) {
+          targetId = existingData.id;
+        }
+      }
+
+      let savedData;
+
+      // 💡 4. Eksekusi Simpan (Update jika ada ID, Insert jika belum)
+      if (targetId) {
+        const { data, error } = await supabase
+          .from('pengaturan')
+          .update(payload)
+          .eq('id', targetId)
+          .select()
+          .single();
+
+        if (error) throw error;
+        savedData = data;
+      } else {
+        const { data, error } = await supabase
+          .from('pengaturan')
+          .insert([payload])
+          .select()
+          .single();
+
+        if (error) throw error;
+        savedData = data;
+      }
+
+      // 💡 5. Update state React agar UI slider tetap sinkron
+      // Simpan rasio_infak_operasional dari DB sebagai rasioOpsPct di React
+      setAppData(prev => ({
+        ...prev,
+        pengaturan: {
+          ...prev.pengaturan,
+          id: savedData.id,
+          namaSekolah: savedData.nama_sekolah,
+          namaKepsek: savedData.nama_kepsek,
+          nipKepsek: savedData.nip_kepsek,
+          namaPengelola: savedData.nama_pengelola,
+          nipPengelola: savedData.nip_pengelola,
+          // KONVERSI: DB simpan Infak, React butuh Ops
+          rasioOpsPct: 100 - Number(savedData.rasio_infak_operasional) 
+        }
+      }));
+
+      setIsEditProfil(false);
+      if (typeof triggerToast === 'function') {
+        triggerToast('✅ Profil sekolah & nisbah infak berhasil disimpan!');
+      }
+
+    } catch (err) {
+      console.error('Gagal simpan profil:', err);
+      if (typeof triggerToast === 'function') {
+        triggerToast(`⚠️ Gagal menyimpan profil: ${err.message || 'Cek koneksi'}`);
+      }
+    }
+  };
+
+  // ============================================
   // 💰 FUNGSI SAVE SALDO AWAL
   // ============================================
   const handleSaveSaldoAwal = async () => {
@@ -288,102 +382,178 @@ export default function SetelView({
 
           {openAccordion === 'profil' && (
             <div className="p-4 border-t border-slate-100 space-y-3 bg-slate-50/50">
-              <div>
-                <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Nama Sekolah</label>
-                <input 
-                  type="text"
-                  value={appData.pengaturan.namaSekolah}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, namaSekolah: val } }));
-                  }}
-                  className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold text-slate-800"
-                />
+              
+              {/* HEADER TOMBOL EDIT / SIMPAN */}
+              <div className="flex justify-between items-center pb-2 border-b border-slate-200/70">
+                <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Pengaturan Profil</span>
+                {!isEditProfil ? (
+                  <button
+                    onClick={() => setIsEditProfil(true)}
+                    className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow flex items-center gap-1.5 transition-all active:scale-95"
+                  >
+                    <Icons.Edit size={14} /> Edit
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setIsEditProfil(false)}
+                      className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded-xl transition-all"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      onClick={handleSaveProfil}
+                      className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow flex items-center gap-1.5 transition-all active:scale-95"
+                    >
+                      <Icons.Save size={14} /> Simpan
+                    </button>
+                  </div>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              {/* FORM INPUT / READONLY */}
+              <div className="space-y-3">
+                {/* NAMA SEKOLAH */}
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Nama Kepala Sekolah</label>
-                  <input 
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Nama Sekolah</label>
+                  <input
                     type="text"
-                    value={appData.pengaturan.namaKepsek}
+                    readOnly={!isEditProfil}
+                    value={appData.pengaturan?.namaSekolah ?? ''}
+                    title={appData.pengaturan?.namaSekolah ?? ''}
                     onChange={(e) => {
                       const val = e.target.value;
-                      setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, namaKepsek: val } }));
+                      setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, namaSekolah: val } }));
                     }}
-                    className="w-full p-2 bg-white border rounded-xl text-xs font-semibold text-slate-800"
+                    className={`w-full p-2.5 rounded-xl border font-bold text-xs truncate transition-all ${
+                      !isEditProfil 
+                        ? 'bg-slate-100/60 text-slate-600 opacity-60 border-slate-200 cursor-not-allowed shadow-inner' 
+                        : 'bg-white text-slate-800 opacity-100 border-emerald-500 shadow-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none'
+                    }`}
                   />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">NIP Kepala Sekolah</label>
-                  <input 
-                    type="text"
-                    value={appData.pengaturan.nipKepsek}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, nipKepsek: val } }));
-                    }}
-                    className="w-full p-2 bg-white border rounded-xl text-xs font-mono text-slate-800"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Nama Wk. Sarpras / Pengelola</label>
-                  <input 
-                    type="text"
-                    value={appData.pengaturan.namaPengelola}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, namaPengelola: val } }));
-                    }}
-                    className="w-full p-2 bg-white border rounded-xl text-xs font-semibold text-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">NIP Wk. Sarpras / Pengelola</label>
-                  <input 
-                    type="text"
-                    value={appData.pengaturan.nipPengelola}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, nipPengelola: val } }));
-                    }}
-                    className="w-full p-2 bg-white border rounded-xl text-xs font-mono text-slate-800"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-2xl space-y-2">
-                <div className="flex items-center gap-2 text-indigo-900 font-bold text-xs">
-                  <Icons.Info size={16} />
-                  <span>Aturan Nisbah Kas Infak</span>
                 </div>
 
-                <div className="space-y-1 text-xs">
-                  <div className="flex justify-between font-bold text-indigo-900">
-                    <span>Porsi Kas Ops: {appData.pengaturan.rasioOpsPct}%</span>
-                    <span>Porsi Kas Infak: {100 - appData.pengaturan.rasioOpsPct}%</span>
+                {/* KEPALA SEKOLAH & NIP */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Kepala Sekolah</label>
+                    <input
+                      type="text"
+                      readOnly={!isEditProfil}
+                      value={appData.pengaturan?.namaKepsek ?? ''}
+                      title={appData.pengaturan?.namaKepsek ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, namaKepsek: val } }));
+                      }}
+                      className={`w-full p-2 rounded-xl border font-bold text-xs truncate transition-all ${
+                        !isEditProfil 
+                          ? 'bg-slate-100/60 text-slate-600 opacity-60 border-slate-200 cursor-not-allowed shadow-inner' 
+                          : 'bg-white text-slate-800 opacity-100 border-emerald-500 shadow-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none'
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">NIP Kepala Sekolah</label>
+                    <input
+                      type="text"
+                      readOnly={!isEditProfil}
+                      value={appData.pengaturan?.nipKepsek ?? ''}
+                      title={appData.pengaturan?.nipKepsek ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, nipKepsek: val } }));
+                      }}
+                      className={`w-full p-2 rounded-xl border font-mono text-xs truncate transition-all ${
+                        !isEditProfil 
+                          ? 'bg-slate-100/60 text-slate-600 opacity-60 border-slate-200 cursor-not-allowed shadow-inner' 
+                          : 'bg-white text-slate-800 opacity-100 border-emerald-500 shadow-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none'
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                {/* WK. SARPRAS & NIP */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Wk. Sarpras / Pengelola</label>
+                    <input
+                      type="text"
+                      readOnly={!isEditProfil}
+                      value={appData.pengaturan?.namaPengelola ?? ''}
+                      title={appData.pengaturan?.namaPengelola ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, namaPengelola: val } }));
+                      }}
+                      className={`w-full p-2 rounded-xl border font-bold text-xs truncate transition-all ${
+                        !isEditProfil 
+                          ? 'bg-slate-100/60 text-slate-600 opacity-60 border-slate-200 cursor-not-allowed shadow-inner' 
+                          : 'bg-white text-slate-800 opacity-100 border-emerald-500 shadow-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none'
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">NIP Wk. Sarpras / Pengelola</label>
+                    <input
+                      type="text"
+                      readOnly={!isEditProfil}
+                      value={appData.pengaturan?.nipPengelola ?? ''}
+                      title={appData.pengaturan?.nipPengelola ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, nipPengelola: val } }));
+                      }}
+                      className={`w-full p-2 rounded-xl border font-mono text-xs truncate transition-all ${
+                        !isEditProfil 
+                          ? 'bg-slate-100/60 text-slate-600 opacity-60 border-slate-200 cursor-not-allowed shadow-inner' 
+                          : 'bg-white text-slate-800 opacity-100 border-emerald-500 shadow-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none'
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                {/* SLIDER NISBAH INFAK */}
+                <div className="p-3 bg-indigo-50/80 border border-indigo-200 rounded-2xl space-y-2">
+                  <div className="flex items-center gap-2 text-indigo-900 font-bold text-xs">
+                    <Icons.Info size={16} />
+                    <span>Aturan Nisbah Kas Infak</span>
                   </div>
 
-                  <input 
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="5"
-                    value={appData.pengaturan.rasioOpsPct}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value, 10);
-                      setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, rasioOpsPct: val } }));
-                    }}
-                    className="w-full accent-indigo-700 cursor-pointer"
-                  />
+                  <div className="space-y-1 text-xs">
+                    <div className="flex justify-between font-bold text-indigo-900">
+                      <span>Porsi Kas Ops: {appData.pengaturan.rasioOpsPct}%</span>
+                      <span>Porsi Kas Infak: {100 - appData.pengaturan.rasioOpsPct}%</span>
+                    </div>
+
+                    {!isEditProfil ? (
+                      <div className="w-full h-2 bg-indigo-200 rounded-full relative mt-1 overflow-hidden">
+                        <div 
+                          className="absolute top-0 left-0 h-2 bg-indigo-700 rounded-full transition-all"
+                          style={{ width: `${appData.pengaturan.rasioOpsPct}%` }}
+                        ></div>
+                      </div>
+                    ) : (
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="5"
+                        value={appData.pengaturan?.rasioOpsPct ?? 30}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value, 10);
+                          setAppData(prev => ({ ...prev, pengaturan: { ...prev.pengaturan, rasioOpsPct: val } }));
+                        }}
+                        className="w-full accent-indigo-700 cursor-pointer"
+                      />
+                    )}
+                  </div>
                 </div>
+
               </div>
             </div>
           )}
-        </div>
+        </div>    
 
         {/* SEKSI 2: TEMA TAMPILAN */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden transition-all">
@@ -578,86 +748,6 @@ export default function SetelView({
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-        </div>
-
-        {/* KELOMPOK MENU: MANAJEMEN DATABASE & SALDO */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden transition-all duration-200">
-          
-          {/* Header Accordion */}
-          <button
-            onClick={() => setIsDatabaseAccordionOpen(!isDatabaseAccordionOpen)}
-            className="w-full p-4 flex items-center justify-between bg-white hover:bg-slate-50 transition-colors text-left"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700 font-bold text-base">
-                🗄️
-              </div>
-              <div>
-                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                  Manajemen Database & Saldo
-                </h3>
-                <p className="text-[10px] text-slate-400">Pengaturan saldo kas awal & pembersihan data demo</p>
-              </div>
-            </div>
-            <span className={`text-xs text-slate-400 transition-transform duration-200 ${isDatabaseAccordionOpen ? 'rotate-180' : ''}`}>
-              ▼
-            </span>
-          </button>
-
-          {/* Konten Isi Accordion */}
-          {isDatabaseAccordionOpen && (
-            <div className="p-4 pt-1 border-t border-slate-100 space-y-2.5 bg-slate-50/50">
-              
-              {/* Tombol Set Saldo Awal */}
-              <button
-                onClick={() => {
-                  setTempKasOps(appData?.kas?.operasional || 0);
-                  setTempKasInfak(appData?.kas?.infak || 0);
-                  setShowSaldoModal(true);
-                }}
-                className="w-full flex items-center justify-between p-3 rounded-xl bg-white hover:bg-slate-100/80 border border-slate-200 transition-all text-left shadow-2xs"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-base">💰</span>
-                  <div>
-                    <p className="text-xs font-bold text-slate-800">Atur Saldo Awal Kas</p>
-                    <p className="text-[10px] text-slate-500">Sesuaikan nominal Kas Operasional & Infak</p>
-                  </div>
-                </div>
-                <span className="text-xs text-slate-400">➔</span>
-              </button>
-
-              {/* Tombol Hapus Data Demo - ✅ DIPERBAIKI */}
-              <button
-                onClick={() => {
-                  setConfirmResetText(''); // Reset input
-                  setShowResetConfirmModal(true);
-                }}
-                disabled={isResetting}
-                className={`w-full flex items-center justify-between p-3 rounded-xl transition-all text-left shadow-2xs ${
-                  isResetting 
-                    ? 'bg-slate-100 border-slate-200 cursor-not-allowed opacity-60' 
-                    : 'bg-rose-50/80 hover:bg-rose-100/80 border border-rose-200/80 group'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-base">{isResetting ? '⏳' : '🗑️'}</span>
-                  <div>
-                    <p className="text-xs font-bold text-rose-700">
-                      {isResetting ? 'Sedang Membersihkan...' : 'Bersihkan Data Demo'}
-                    </p>
-                    <p className="text-[10px] text-rose-500">
-                      {isResetting ? 'Mohon tunggu...' : 'Kosongkan aset, transaksi & WO untuk pakai baru'}
-                    </p>
-                  </div>
-                </div>
-                <span className={`text-xs ${isResetting ? 'text-slate-400' : 'text-rose-400 group-hover:translate-x-0.5 transition-transform'}`}>
-                  {isResetting ? '⏳' : '➔'}
-                </span>
-              </button>
-
             </div>
           )}
         </div>
