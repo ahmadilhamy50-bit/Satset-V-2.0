@@ -439,7 +439,9 @@ export default function App() {
           tgl: new Date(m.tanggal).toISOString().slice(0, 10),
           ket: m.keterangan,
           detailKas: m.kas?.kode_kas === 'KAS-INFAK' ? 'Kas Infak' : 'Kas Operasional',
-          referensi_id: m.referensi_id || null 
+          referensi_id: m.referensi_id || null,
+          items: m.items || [],
+          fotoNota: m.foto_nota || null
         }));
 
       // ==========================================================
@@ -526,7 +528,6 @@ export default function App() {
     const totalNum = parseFloat(trxPayload.totalNominal || trxPayload.nominal) || 0;
     const tglHariIni = trxPayload.tanggal || new Date().toISOString().slice(0, 10);
 
-    // 🔄 OFFLINE MODE: Jika tidak ada internet, simpan ke queue (Sesuai kode asli Anda)
     if (!navigator.onLine) {
       const isPenerimaan = trxPayload.tipe === 'penerimaan';
       const payloadOffline = isPenerimaan ? {
@@ -561,11 +562,9 @@ export default function App() {
       return;
     }
 
-    // 🌐 ONLINE MODE: Simpan ke Supabase
     setLoading(prev => ({ ...prev, transactions: true }));
 
     try {
-      // Ambil data kas
       const { data: kasList, error: kasErr } = await supabase
         .from('kas')
         .select('id, kode_kas, nama_kas');
@@ -579,9 +578,6 @@ export default function App() {
       const kasOps = kasList.find(k => k.kode_kas === 'KAS-OPS') || kasList[0];
       const kasInfak = kasList.find(k => k.kode_kas === 'KAS-INFAK') || (kasList[1] || kasList[0]);
 
-      // ==========================================
-      // PEMASUKAN (PENERIMAAN)
-      // ==========================================
       if (trxPayload.tipe === 'penerimaan') {
         if (nominalIn <= 0) return triggerToast('Nominal pemasukan harus valid');
 
@@ -592,14 +588,12 @@ export default function App() {
 
         let dataToInsert = [];
 
-        // LOGIKA SPLIT: Jika sumber dana adalah Infak
         if (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak") {
           const { data: pengaturanData } = await supabase
             .from('pengaturan')
             .select('rasio_infak_operasional')
             .single();
 
-          // 2. Konversi ke persentase (misal 70% infak, 30% ops)
           const rasioInfak = pengaturanData?.rasio_infak_operasional || 70;
           const infakAmount = Math.round(nominalIn * (rasioInfak / 100));
           const opsAmount = nominalIn - infakAmount;
@@ -633,14 +627,12 @@ export default function App() {
           }];
         }
 
-        // 🟢 INSERT KE MUTASI_KAS
         const { error: inErr } = await supabase
           .from('mutasi_kas')
           .insert(dataToInsert);
 
         if (inErr) throw inErr;
 
-        // 🟢 SIMPAN AKTIVITAS KE SUPABASE (Agar tahan refresh)
         const aktivitasPayloadIn = {
           jenis: 'keuangan',
           ikon: '💰',
@@ -659,9 +651,6 @@ export default function App() {
           type: 'success'
         });
 
-      // ==========================================
-      // PENGELUARAN
-      // ==========================================
       } else {
         if (totalNum <= 0) return triggerToast('Total pengeluaran harus valid');
 
@@ -669,7 +658,6 @@ export default function App() {
         const uraianCleanOut = (trxPayload.uraian || '').trim();
         const deskripsiFinalOut = uraianCleanOut || `Pengeluaran ${trxPayload.jenisPengeluaran || 'Umum'}`;
 
-        // 🟢 INSERT KE MUTASI_KAS
         const { error: outErr } = await supabase
           .from('mutasi_kas')
           .insert([{
@@ -678,12 +666,13 @@ export default function App() {
             jenis_mutasi: 'KELUAR',
             jumlah: totalNum,
             keterangan: deskripsiFinalOut,
-            referensi_id: null
+            referensi_id: null,
+            items: trxPayload.items || [],
+            foto_nota: trxPayload.fotoNota || null
           }]);
 
         if (outErr) throw outErr;
 
-        // 🟢 SIMPAN AKTIVITAS KE SUPABASE (Agar tahan refresh)
         const aktivitasPayloadOut = {
           jenis: 'keuangan',
           ikon: '💸',
@@ -699,7 +688,6 @@ export default function App() {
         });
       }
 
-      // Refresh data setelah insert berhasil (Ini akan mengambil aktivitas terbaru dari Supabase)
       await fetchRealtimeTransactions();
       await fetchSaldoKas();
       changeTab('keuangan');
@@ -707,11 +695,15 @@ export default function App() {
 
     } catch (err) {
       console.error('Error insert transaksi:', err);
-      triggerToast(`⚠️ Gagal menyimpan: ${err.message || 'Periksa koneksi'}`);
+      setNotifModal({
+        isOpen: true,
+        message: `⚠️ Gagal menyimpan: ${err.message || 'Periksa koneksi'}`,
+        type: 'error'
+      });
     } finally {
       setLoading(prev => ({ ...prev, transactions: false }));
     }
-  }, [fetchRealtimeTransactions, fetchSaldoKas, triggerToast, changeTab, setShowTransactionModal, setAppData, appData.transaksi]);
+  }, [fetchRealtimeTransactions, fetchSaldoKas, triggerToast, setNotifModal, changeTab, setShowTransactionModal, setAppData, appData.transaksi]);
   // (Tambahkan appData.transaksi di dependency jika diperlukan oleh setAppData)
   
   // 💡 FUNGSI: Simpan aset baru
@@ -1583,7 +1575,23 @@ function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList,
   const [uraianOut, setUraianOut] = useState('');
   const [barangId, setBarangId] = useState('');
   const [fotoNota, setFotoNota] = useState(null);
+  const [isCompressingFoto, setIsCompressingFoto] = useState(false);
 
+  const handleFotoNotaChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsCompressingFoto(true);
+    try {
+      const compressed = await compressImage(file);
+      setFotoNota(compressed);
+      triggerToast('📷 Foto nota berhasil dikompresi!');
+    } catch {
+      triggerToast('❌ Gagal mengompresi foto.');
+    } finally {
+      setIsCompressingFoto(false);
+    }
+  };
+  
   const [items, setItems] = useState([
     { id: 1, namaBarang: '', qty: 1, hargaSatuan: 0 }
   ]);
@@ -1816,6 +1824,32 @@ function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList,
                     </div>
                   </div>
                 ))}
+
+                <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5 mt-2">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block">
+                    📷 Foto Nota / Bukti Belanja (Opsional)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFotoNotaChange}
+                    disabled={isCompressingFoto}
+                    className="w-full text-[10px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-slate-800 file:text-white hover:file:bg-slate-900"
+                  />
+                  {isCompressingFoto && <p className="text-[9px] text-amber-600 font-bold animate-pulse">Mengompresi foto...</p>}
+                  {fotoNota && (
+                    <div className="mt-1 relative w-20 h-20 rounded-lg overflow-hidden border border-slate-300">
+                      <img src={fotoNota} alt="Preview Nota" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setFotoNota(null)}
+                        className="absolute top-0.5 right-0.5 bg-rose-600 text-white w-4 h-4 rounded-full text-[9px] flex items-center justify-center font-bold"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                </div>
 
                 <div className="p-2.5 bg-slate-900 text-white rounded-xl flex justify-between items-center text-xs shadow">
                   <span className="font-bold uppercase text-slate-300">Total:</span>
