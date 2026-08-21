@@ -728,7 +728,8 @@ export default function App() {
           kondisi: kondisiDb,
           tahun_pengadaan: parseInt(asetPayload.tahun, 10) || new Date().getFullYear(),
           harga_perolehan: parseFloat(asetPayload.harga) || 0,
-          sumber_dana: asetPayload.sumberDana || 'Infak / Swakelola'
+          sumber_dana: asetPayload.sumberDana || 'Infak / Swakelola',
+          foto_barang: asetPayload.fotoBarang || null  // ✅ TAMBAHKAN INI
         }])
         .select('*, lokasi(nama_lokasi, kode_lokasi)');
 
@@ -749,40 +750,30 @@ export default function App() {
           tahun: item.tahun_pengadaan,
           harga: Number(item.harga_perolehan || 0),
           sumberDana: item.sumber_dana,
-          foto: item.qr_code_url || null
+          fotoBarang: item.foto_barang || null,  // ✅ TAMBAHKAN INI
+          foto: item.qr_code_url || null         // ✅ HANYA SATU
         };
 
-        // ========================================================
-        // --- BAGIAN YANG DIUBAH ---
-        // ========================================================
-        
-        // 1. Siapkan data aktivitas untuk Supabase
+        // Simpan aktivitas ke Supabase
         const aktivitasPayload = {
           jenis: 'inventaris',
           ikon: '📦',
           judul: 'Aset Baru Terdaftar',
           deskripsi: `${asetPayload.nama} (${asetPayload.kategori})`
-          // Kolom 'waktu' akan otomatis diisi oleh Supabase (default now())
         };
 
-        // 2. Simpan aktivitas ke Supabase (agar tidak hilang saat refresh)
         const { error: aktivitasErr } = await supabase
           .from('aktivitas')
           .insert([aktivitasPayload]);
 
-        // 3. Update state lokal React
+        // Update state lokal
         setAppData(prev => ({
           ...prev,
-          inventaris: [newFormattedAsset, ...(prev.inventaris || [])],
-          // Kita tidak perlu update aktivitasTerkini manual di sini,
-          // karena fetchRealtimeTransactions() akan mengambil data terbaru dari Supabase.
+          inventaris: [newFormattedAsset, ...(prev.inventaris || [])]
         }));
 
-        // 4. Panggil fetchRealtimeTransactions agar dashboard (termasuk aktivitas) terupdate
+        // Fetch ulang data
         await fetchRealtimeTransactions();
-
-        // --- BATAS PERUBAHAN ---
-        // ========================================================
       }
 
       triggerToast('✅ Aset baru berhasil terdaftar!');
@@ -797,7 +788,7 @@ export default function App() {
       setLoading(prev => ({ ...prev, inventaris: false }));
       setShowTambahAsetModal(false);
     }
-  }, [appData.lokasiList, triggerToast]);
+  }, [appData.lokasiList, triggerToast, fetchRealtimeTransactions, setNotifModal]);
 
   // ==========================================================
   // 🔸 3f. FUNGSI MASTER DATA (Requester & Kategori)
