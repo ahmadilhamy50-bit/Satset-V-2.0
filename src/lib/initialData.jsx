@@ -121,7 +121,7 @@ export const SATSET_BRAND = {
   tagline: 'Cepat, Tepat, Tercatat',
   deskripsiResmi: 'SATSET (Sistem Aset Sekolah Terpadu) adalah aplikasi berbasis web Progressive Web App (PWA) yang dirancang untuk membantu sekolah mengelola aset, inventaris, keuangan operasional, dan layanan sarana prasarana secara terintegrasi dalam satu platform.',
   logoSrc: 'Satset-512.png',
-  versi: 'v2.4 PWA Build 2026'
+  versi: 'v2.8 PWA Build 2026'
 };
 
 export const themePresets = {
