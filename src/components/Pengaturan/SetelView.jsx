@@ -191,6 +191,8 @@ export default function SetelView({
         nama_pengelola: profil.namaPengelola || '',
         nip_pengelola: profil.nipPengelola || '',
         rasio_infak_operasional: rasioInfak,
+        created_at: savedData.created_at, // TAMBAHKAN INI
+        updated_at: savedData.updated_at  // TAMBAHKAN INI
         // updated_at akan diisi otomatis oleh Supabase
       };
 

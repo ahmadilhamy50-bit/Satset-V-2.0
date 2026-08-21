@@ -207,19 +207,34 @@ export const initialData = {
     rasioOpsPct: 30
   },
   requesterList: [
-    { id: 'req-1', nama: 'Ibu Maya', jabatan: 'Pengelola Perpustakaan', kontak: '08123456789' },
-    { id: 'req-2', nama: 'Bpk. Hendra', jabatan: 'PJ Lab Komputer 1', kontak: '08129876543' },
-    { id: 'req-3', nama: 'Ibu Ratna', jabatan: 'Ruang Guru Utama', kontak: '085211223344' },
-    { id: 'req-4', nama: 'Wali Kelas 8A', jabatan: 'Wali Kelas 8A', kontak: '-' },
-    { id: 'req-5', nama: 'Tim Sarpras Sekolah', jabatan: 'Pengelola Sarpras', kontak: '-' }
+    { id: 'req-1', nama: 'Hj. Misbahul Aslamiyah, M. Pd', jabatan: 'Kepala Sekolah', kontak: '-' },
+    { id: 'req-2', nama: 'Andan Nafarien', jabatan: 'Wk. Kesiswaan', kontak: '-' },
+    { id: 'req-3', nama: 'Topan Atrendy, S. Pd', jabatan: 'Ketua KOMBEL', kontak: '-' },
+    { id: 'req-4', nama: 'Sulaiman, S. Pd. I', jabatan: 'Guru/Penjaga Sekolah', kontak: '-' },
+    { id: 'req-5', nama: 'H. M. Rizhan, S. Pd', jabatan: 'Kepala LAB', kontak: '08129876543' },
+    { id: 'req-6', nama: 'Widya Nanada, S. Pd', jabatan: 'Guru PJOK/PJ UKS', kontak: '085211223344' },
+    { id: 'req-7', nama: 'Tim Sarpras Sekolah', jabatan: 'Pengelola Sarpras', kontak: '-' },
+    { id: 'req-8', nama: 'Wali Kelas 7A', jabatan: '-', kontak: '-' },
+    { id: 'req-9', nama: 'Wali Kelas 7B', jabatan: '-', kontak: '-' },
+    { id: 'req-10', nama: 'Wali Kelas 8A', jabatan: '-', kontak: '-' },
+    { id: 'req-11', nama: 'Wali Kelas 8b', jabatan: '-', kontak: '-' },
+    { id: 'req-12', nama: 'Wali Kelas 9A', jabatan: '-', kontak: '-' },
+    { id: 'req-13', nama: 'Wali Kelas 9B', jabatan: '-', kontak: '-' }
+    
   ],
   kategoriAsetList: [
-    'Elektronik / IT',
+    'Komputer & Jaringan',
+    'Elektronik - Audio',
+    'Elektronik - TV & Visual',
     'Meubelair / Mebel',
-    'Peralatan Olahraga',
+    'Alat Olahraga',
+    'Alat Kesenian',
     'Alat Laboratorium',
+    'Perkakas - Listrik',
     'Buku & Pustaka',
-    'Sarpras Umum'
+    'Sarpras Umum',
+    'Penerangan',
+    'Mesin'
   ],
   kas: {
     operasional: 12500000,

@@ -649,11 +649,15 @@ export default function App() {
         };
         await supabase.from('aktivitas').insert([aktivitasPayloadIn]);
 
-        triggerToast(
-          (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak")
-            ? '✅ Pemasukan Infak tersimpan (Otomatis Split)'
-            : `✅ Pemasukan ${trxPayload.sumberDana} tersimpan.`
-        );
+        const pesanSuksesIn = (trxPayload.sumberDana === "Infak Jum'at" || trxPayload.sumberDana === "Infak")
+          ? '✅ Pemasukan Infak tersimpan (Otomatis Split)'
+          : `✅ Pemasukan ${trxPayload.sumberDana} tersimpan.`;
+
+        setNotifModal({
+          isOpen: true,
+          message: pesanSuksesIn,
+          type: 'success'
+        });
 
       // ==========================================
       // PENGELUARAN
@@ -688,7 +692,11 @@ export default function App() {
         };
         await supabase.from('aktivitas').insert([aktivitasPayloadOut]);
 
-        triggerToast('✅ Pengeluaran berhasil dicatat ke Mutasi Kas!');
+        setNotifModal({
+          isOpen: true,
+          message: '✅ Pengeluaran berhasil dicatat ke Mutasi Kas!',
+          type: 'success'
+        });
       }
 
       // Refresh data setelah insert berhasil (Ini akan mengambil aktivitas terbaru dari Supabase)
@@ -787,7 +795,11 @@ export default function App() {
       triggerToast('✅ Aset baru berhasil terdaftar!');
     } catch (err) {
       console.error('Error simpan aset:', err);
-      triggerToast(`⚠️ Gagal menyimpan aset: ${err.message}`);
+      setNotifModal({
+        isOpen: true,
+        message: `⚠️ Gagal menyimpan: ${err.message || 'Periksa koneksi'}`,
+        type: 'error'
+      });
     } finally {
       setLoading(prev => ({ ...prev, inventaris: false }));
       setShowTambahAsetModal(false);
@@ -1298,6 +1310,7 @@ export default function App() {
               printOfficialPdf={printOfficialPdf}
               triggerToast={triggerToast}
               fetchRealtimeTransactions={fetchRealtimeTransactions}
+              setNotifModal={setNotifModal}
             />
           )}
 
@@ -1323,6 +1336,7 @@ export default function App() {
                 keuanganCards={keuanganCards}
                 currentDetailTransactions={currentDetailTransactions}
                 setShowTransactionModal={setShowTransactionModal}
+                setNotifModal={setNotifModal}
                 handleShareWhatsApp={handleShareWhatsApp}
                 customStartDate={customStartDate}
                 setCustomStartDate={setCustomStartDate}
@@ -1361,6 +1375,7 @@ export default function App() {
               handleExportBackup={handleExportBackup}
               handleImportRestore={handleImportRestore}
               setShowAboutModal={setShowAboutModal}
+              setNotifModal={setNotifModal}
               triggerToast={triggerToast}
             />
           )}

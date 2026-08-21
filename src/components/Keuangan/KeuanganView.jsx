@@ -29,7 +29,10 @@ export default function KeuanganView({
   customEndDate,
   setCustomEndDate,
   selectedMonthYear,
-  setSelectedMonthYear
+  setNotifModal,
+  setSelectedMonthYear,
+  triggerToast,
+  fetchRealtimeTransactions
 }) {
   // --- FUNGSI GROUPING (Ditingkatkan Keamanannya) ---
   const groupSplitTransactions = (rawList) => {

@@ -24,6 +24,7 @@ export default function SarprasView({
   handleShareWhatsApp,
   printOfficialPdf,
   triggerToast = (msg) => console.log(msg),
+  setNotifModal,
   fetchRealtimeTransactions
 }) {
   const [loading, setLoading] = useState(false);
@@ -157,7 +158,12 @@ export default function SarprasView({
 
       if (error) {
         console.error('Error Supabase Insert:', error);
-        triggerToast(`⚠️ Gagal simpan ke Supabase: ${error.message}`);
+        setNotifModal({
+          isOpen: true,
+          message: `⚠️ Gagal simpan ke Supabase: ${error.message}`,
+          type: 'error'
+        });
+
       } else if (insertedData && insertedData.length > 0) {
         const realId = insertedData[0].id;
         setAppData(prev => ({
@@ -173,7 +179,11 @@ export default function SarprasView({
           deskripsi: `${woPayload.fasilitas} - ${woPayload.deskripsi.substring(0, 50)}...`
         };
         await supabase.from('aktivitas').insert([aktivitasPayload]);        
-        triggerToast('✅ Work Order Berhasil Tersimpan!');
+        setNotifModal({
+          isOpen: true,
+          message: '✅ Work Order Berhasil Tersimpan!',
+          type: 'success'
+        });
       }
     } catch (err) {
       console.error('Network Error:', err);
@@ -206,7 +216,11 @@ export default function SarprasView({
     });
 
     setSelectedWoForSelesai(null);
-    triggerToast('🟢 Work Order Berhasil Ditandai Selesai!');
+    setNotifModal({
+      isOpen: true,
+      message: '🟢 Work Order Berhasil Ditandai Selesai!',
+      type: 'success'
+    });
 
     try {
       const { error } = await supabase
@@ -222,7 +236,12 @@ export default function SarprasView({
 
       if (error) {
         console.error('❌ Gagal update Supabase:', error);
-        triggerToast('⚠️ WO selesai di UI, tapi gagal sync ke database.');
+        setNotifModal({
+          isOpen: true,
+          message: '⚠️ WO selesai di UI, tapi gagal sync ke database.',
+          type: 'error'
+        });
+
       } else {
         if (biayaNum > 0) {
           const { data: kasOpsData } = await supabase
@@ -275,7 +294,11 @@ export default function SarprasView({
     }));
 
     setSelectedWoForStatusCustom(null);
-    triggerToast(`🟢 Status WO Diperbarui ke: ${statusTarget.toUpperCase()}`);
+    setNotifModal({
+      isOpen: true,
+      message: '⚠️ WO selesai di UI, tapi gagal sync ke database.',
+      type: 'error'
+    });
 
     try {
       await supabase
