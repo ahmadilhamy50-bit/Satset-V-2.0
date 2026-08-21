@@ -62,7 +62,7 @@ export default function App() {
     return savedPin ? JSON.parse(savedPin) : {
       bendahara: '1234',
       kepala_sekolah: '5555',
-      admin: '757580'
+      admin: '808009'
     };
   });
 
@@ -239,7 +239,8 @@ export default function App() {
           kondisi: (item.kondisi || 'baik').toLowerCase(),
           tahun: item.tahun_pengadaan,
           hargaPerolehan: Number(item.harga_perolehan || 0),
-          sumberDana: item.sumber_dana || 'Infak / Swakelola'
+          sumberDana: item.sumber_dana || 'Infak / Swakelola',
+          fotoBarang: item.foto_barang || null
         }));
 
         setAppData(prev => ({ ...prev, inventaris: formatted }));
@@ -1883,6 +1884,23 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
   const [tahun, setTahun] = useState(new Date().getFullYear());
   const [harga, setHarga] = useState('');
   const [sumberDana, setSumberDana] = useState('BOS-APBN');
+  const [fotoBarang, setFotoBarang] = useState(null);
+  const [isCompressingFoto, setIsCompressingFoto] = useState(false);
+
+  const handleFotoBarangChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsCompressingFoto(true);
+    try {
+      const compressed = await compressImage(file);
+      setFotoBarang(compressed);
+      triggerToast('📷 Foto aset berhasil dikompresi!');
+    } catch {
+      triggerToast('❌ Gagal mengompresi foto.');
+    } finally {
+      setIsCompressingFoto(false);
+    }
+  };
 
   useEffect(() => {
     if (lokasiList && lokasiList.length > 0 && !lokasiId) {
@@ -1903,7 +1921,8 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
       kondisi,
       tahun,
       harga: harga.replace(/[^0-9]/g, ''),
-      sumberDana
+      sumberDana,
+      fotoBarang
     });
   };
 
@@ -2017,12 +2036,38 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
               onChange={(e) => setSumberDana(e.target.value)}
               className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
             >
-              <option value="BOS-APBN">🏫 Dana BOS (APBN / Pusat)</option>
+              <option value="BOS-APBN">🏫 Dana BOS</option>
               <option value="APBD KABUPATEN">🏛️ APBD Kabupaten / Daerah</option>
               <option value="APBD PROVINSI">🏛️ APBD Provinsi</option>
-              <option value="HIBAH PEMDA">🎁 Hibah / Donasi Pemda</option>
+              <option value="DANA APBN">🎁 DAK / Revit</option>
               <option value="INFAK / SWAKELOLA">🕌 Infak / Swakelola Sekolah</option>
             </select>
+          </div>
+
+          <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+            <label className="text-[10px] font-bold text-slate-500 uppercase block">
+              📷 Foto Fisik Aset (Opsional)
+            </label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handleFotoBarangChange}
+              disabled={isCompressingFoto}
+              className="w-full text-[10px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-slate-800 file:text-white hover:file:bg-slate-900"
+            />
+            {isCompressingFoto && <p className="text-[9px] text-amber-600 font-bold animate-pulse">Mengompresi foto...</p>}
+            {fotoBarang && (
+              <div className="mt-1 relative w-20 h-20 rounded-lg overflow-hidden border border-slate-300">
+                <img src={fotoBarang} alt="Preview Foto Aset" className="w-full h-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => setFotoBarang(null)}
+                  className="absolute top-0.5 right-0.5 bg-rose-600 text-white w-4 h-4 rounded-full text-[9px] flex items-center justify-center font-bold"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
           </div>
 
           <button

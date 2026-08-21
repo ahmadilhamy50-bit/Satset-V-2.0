@@ -661,13 +661,24 @@ const getKondisiBadge = (kondisiRaw) => {
     </span>
   );
 };
-
 // 💡 ModalDetailAset - Detail aset dengan QR
 function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, triggerToast, fetchRealtimeTransactions, setNotifModal }) {
   if (!item) return null;
 
   const [isEditing, setIsEditing] = useState(false);
   const [historyList, setHistoryList] = useState([]);
+
+  // State form edit
+  const [kondisi, setKondisi] = useState(item.kondisi || 'baik');
+  const [lokasiId, setLokasiId] = useState(item.lokasiId || '');
+  const [tahunEdit, setTahunEdit] = useState(item.tahun || '');
+  const [sumberDanaEdit, setSumberDanaEdit] = useState(item.sumberDana || '');
+  const [catatan, setCatatan] = useState('');
+
+  // State koreksi (kondisional)
+  const [isMasterDataChanged, setIsMasterDataChanged] = useState(false);
+  const [alasanKoreksi, setAlasanKoreksi] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     async function fetchHistory() {
@@ -688,13 +699,19 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
     fetchHistory();
   }, [item]);
 
-  const [kondisi, setKondisi] = useState(item.kondisi || 'baik');
-  const [lokasiId, setLokasiId] = useState(item.lokasiId || '');
-  const [catatan, setCatatan] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(item.kodeQr || item.kode_barang)}`;
   const namaSekolah = appData?.pengaturan?.namaSekolah || 'SMP NEGERI 3 PULAU LAUT TENGAH';
+
+  // Handler untuk memantau perubahan master data
+  const handleTahunChange = (val) => {
+    setTahunEdit(val);
+    setIsMasterDataChanged(val !== item.tahun || sumberDanaEdit !== item.sumberDana);
+  };
+
+  const handleSumberDanaChange = (val) => {
+    setSumberDanaEdit(val);
+    setIsMasterDataChanged(tahunEdit !== item.tahun || val !== item.sumberDana);
+  };
 
   const handleUpdateAset = async (e) => {
     e.preventDefault();
@@ -709,31 +726,43 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
       else if (kondisi === 'perbaikan' || kondisi === 'rusak ringan') kondisiDb = 'Rusak Ringan';
       else if (kondisi === 'dihapuskan') kondisiDb = 'Dihapuskan';
 
-      // 1. UPDATE TABEL INVENTARIS
+      // 1. UPDATE TABEL INVENTARIS (Semua sekaligus)
       const { error } = await supabase
         .from('inventaris')
         .update({
           kondisi: kondisiDb,
-          lokasi_id: lokasiId || item.lokasiId
+          lokasi_id: lokasiId || item.lokasiId,
+          tahun_pengadaan: parseInt(tahunEdit) || item.tahun,
+          sumber_dana: sumberDanaEdit || item.sumberDana
         })
         .eq('id', item.id);
 
       if (error) throw error;
 
-      // 2. INSERT KE TABEL INVENTARIS_HISTORY
-      const { error: historyError } = await supabase
-        .from('inventaris_history')
-        .insert([{
-          inventaris_id: item.id,
-          tgl_perubahan: new Date().toISOString().split('T')[0],
-          kondisi_sebelum: item.kondisi,
-          kondisi_sesudah: kondisi.toLowerCase(),
-          lokasi_sebelum: item.lokasiId,
-          lokasi_sesudah: lokasiId || item.lokasiId,
-          catatan: catatan || `Update kondisi ke ${kondisiDb}`
-        }]);
+      // 2. Jurnal Koreksi (Hanya Jika Ada Perubahan Master & Alasan Diisi)
+      if (isMasterDataChanged && alasanKoreksi.trim()) {
+        let catatanKoreksi = `Koreksi data master. Alasan: ${alasanKoreksi}`;
+        
+        if (tahunEdit !== item.tahun) {
+          catatanKoreksi += ` | Tahun: ${item.tahun} → ${tahunEdit}`;
+        }
+        if (sumberDanaEdit !== item.sumberDana) {
+          catatanKoreksi += ` | Sumber Dana: ${item.sumberDana} → ${sumberDanaEdit}`;
+        }
 
-      if (historyError) throw historyError;
+        const { error: historyError } = await supabase
+          .from('inventaris_history')
+          .insert([{
+            inventaris_id: item.id,
+            tgl_perubahan: new Date().toISOString().split('T')[0],
+            kondisi_sebelum: item.kondisi,
+            kondisi_sesudah: kondisi.toLowerCase(),
+            lokasi_sebelum: item.lokasiId,
+            lokasi_sesudah: lokasiId || item.lokasiId,
+            catatan: catatanKoreksi
+          }]);
+        if (historyError) throw historyError;
+      }
 
       // 3. LOG AKTIVITAS
       const aktivitasPayload = {
@@ -744,12 +773,7 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
         waktu: timestampSekarang,
         created_at: timestampSekarang,
       };
-
-      const { error: aktivitasError } = await supabase
-        .from('aktivitas')
-        .insert([aktivitasPayload]);
-
-      if (aktivitasError) console.error('Gagal mencatat aktivitas:', aktivitasError);
+      await supabase.from('aktivitas').insert([aktivitasPayload]);
 
       // 4. FETCH ULANG DATA
       const { data: freshData, error: fetchError } = await supabase
@@ -947,22 +971,36 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
       <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto">
         <div className="flex justify-between items-center border-b pb-2">
           <h3 className="font-extrabold text-base text-slate-800">
-            {isEditing ? '✏️ Edit Kondisi & Lokasi' : 'Detail & Label QR Aset'}
+            {isEditing ? '✏️ Edit Data Aset' : 'Detail & Label QR Aset'}
           </h3>
+
           <button onClick={onClose} className="text-slate-400 font-bold text-sm">✕</button>
         </div>
 
         {!isEditing ? (
+          // ============================================
+          // MODE DETAIL (READ ONLY)
+          // ============================================
           <div className="space-y-3 text-xs">
-            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex flex-col items-center justify-center space-y-2 text-center">
-              <div className="bg-white p-2 rounded-xl shadow-sm border border-slate-200">
-                <img src={qrImageUrl} alt={`QR ${item.kodeQr}`} className="w-32 h-32 object-contain" />
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex items-center justify-center gap-4">
+              {/* Foto Fisik Aset */}
+              <div className="w-32 h-32 bg-slate-100 rounded-xl border border-slate-200 overflow-hidden flex items-center justify-center">
+                {item.fotoBarang ? (
+                  <img src={item.fotoBarang} alt="Foto Aset" className="w-full h-full object-cover" />
+                ) : (
+                  <span className="text-[10px] text-slate-400 text-center">📦<br/>Tidak ada foto</span>
+                )}
               </div>
-              <div>
-                <span className="font-mono text-xs font-black text-slate-800 bg-slate-200 px-2.5 py-1 rounded-lg block w-fit mx-auto">
-                  {item.kodeQr || item.kode_barang}
-                </span>
+              {/* QR Code */}
+              <div className="w-32 h-32 bg-white p-2 rounded-xl shadow-sm border border-slate-200">
+                <img src={qrImageUrl} alt={`QR ${item.kodeQr}`} className="w-full h-full object-contain" />
               </div>
+            </div>
+
+            <div className="text-center">
+              <span className="font-mono text-xs font-black text-slate-800 bg-slate-200 px-2.5 py-1 rounded-lg block w-fit mx-auto">
+                {item.kodeQr || item.kode_barang}
+              </span>
             </div>
 
             <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-0.5">
@@ -970,22 +1008,23 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
               <p className="text-[11px] text-slate-500 font-medium">Kategori: {item.kategori}</p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 mt-2 text-[11px]">
+            {/* Grid Info (Read Only) */}
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
               <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
                 <span className="text-[9px] text-slate-400 font-bold block uppercase">Tahun Pengadaan</span>
-                <span className="font-bold text-slate-700">{item.tahun || '-'}</span>
+                <p className="font-bold text-slate-700">{item.tahun || '-'}</p>
               </div>
               <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
                 <span className="text-[9px] text-slate-400 font-bold block uppercase">Sumber Dana</span>
-                <span className="font-bold text-slate-700">{item.sumberDana || 'Tidak Diketahui'}</span>
+                <p className="font-bold text-slate-700">{item.sumberDana || 'Tidak Diketahui'}</p>
               </div>
             </div>
 
+            {/* Riwayat Perubahan */}
             <div className="mt-4 border-t border-slate-200 pt-3">
               <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">
                 📜 Riwayat Perubahan
               </h4>
-              
               {historyList.length > 0 ? (
                 <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
                   {historyList.map((h) => (
@@ -1007,48 +1046,36 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
               )}
             </div>
 
+            {/* Grid Info Lanjutan */}
             <div className="grid grid-cols-2 gap-2 text-[11px]">
               <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
                 <span className="text-[9px] text-slate-400 font-bold block uppercase">Lokasi Penempatan</span>
-                <span className="font-bold text-slate-700">📍 {item.lokasi}</span>
+                <p className="font-bold text-slate-700">📍 {item.lokasi}</p>
               </div>
               <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
                 <span className="text-[9px] text-slate-400 font-bold block uppercase">Kondisi Aset</span>
-                <span className={`font-bold capitalize ${
-                  item.kondisi?.toLowerCase().includes('baik') 
-                    ? 'text-emerald-600' 
-                    : item.kondisi?.toLowerCase().includes('dihapus') 
-                    ? 'text-slate-500 line-through' 
-                    : item.kondisi?.toLowerCase().includes('ringan') || item.kondisi?.toLowerCase().includes('perbaikan')
-                    ? 'text-amber-600 font-extrabold' 
-                    : 'text-rose-600 font-extrabold'  
-                }`}>
-                  {item.kondisi}
-                </span>
+                <p className="font-bold text-slate-700">{item.kondisi}</p>
               </div>
             </div>
 
+            {/* Tombol Aksi */}
             <div className="space-y-2 pt-1">
               <div className="grid grid-cols-2 gap-2">
                 <button
-                  type="button"
                   onClick={() => setIsEditing(true)}
                   className="py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow flex items-center justify-center gap-1"
                 >
-                  <span>✏️</span> Edit Kondisi
+                  <span>✏️</span> Edit
                 </button>
                 <button
-                  type="button"
                   onClick={handlePrintSingleLabel}
                   className="py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl shadow flex items-center justify-center gap-1"
                 >
                   <span>🖨️</span> Cetak Stiker
                 </button>
               </div>
-
               <div className="grid grid-cols-2 gap-2">
                 <button
-                  type="button"
                   onClick={handleHapusAsetResmi}
                   disabled={isSubmitting}
                   className="py-2.5 bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-1"
@@ -1056,7 +1083,6 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
                   <span>🗑️</span> Usulkan Hapus
                 </button>
                 <button
-                  type="button"
                   onClick={onClose}
                   className={`py-2.5 ${activeTheme?.button || 'bg-blue-600 text-white'} font-bold text-xs rounded-xl shadow`}
                 >
@@ -1064,8 +1090,11 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
                 </button>
               </div>
             </div>
-          </div>
+          </div>  
         ) : (
+          // ============================================
+          // MODE EDIT (Form Lengkap)
+          // ============================================
           <form onSubmit={handleUpdateAset} className="space-y-3 text-xs">
             <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-2xl text-[11px] text-amber-900 font-medium">
               Updating untuk: <strong>{item.nama}</strong> ({item.kodeQr})
@@ -1099,6 +1128,49 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
               </select>
             </div>
 
+            {/* Grid Tahun & Sumber Dana */}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Tahun Pengadaan</label>
+                <input
+                  type="number"
+                  value={tahunEdit}
+                  onChange={(e) => handleTahunChange(e.target.value)}
+                  className="w-full p-2 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Sumber Dana</label>
+                <select
+                  value={sumberDanaEdit}
+                  onChange={(e) => handleSumberDanaChange(e.target.value)}
+                  className="w-full p-2 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
+                >
+                  <option value="BOS-APBN">🏫 Dana BOS</option>
+                  <option value="APBD KABUPATEN">🏛️ APBD Kabupaten / Daerah</option>
+                  <option value="APBD PROVINSI">🏛️ APBD Provinsi</option>
+                  <option value="DANA APBN">🎁 DAK / Revit</option>
+                  <option value="INFAK / SWAKELOLA">🕌 Infak / Swakelola Sekolah</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Alasan Koreksi (Kondisional) */}
+            {isMasterDataChanged && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-2xl space-y-1">
+                <label className="text-[10px] font-bold text-rose-700 uppercase block mb-1">
+                  ⚠️ Alasan Koreksi Data Master (Wajib)
+                </label>
+                <textarea
+                  rows="2"
+                  placeholder="Contoh: Salah input tahun pengadaan. Seharusnya 2025."
+                  value={alasanKoreksi}
+                  onChange={(e) => setAlasanKoreksi(e.target.value)}
+                  className="w-full p-2 bg-white border border-rose-200 rounded-xl text-xs text-slate-800"
+                />
+              </div>
+            )}
+
             <div>
               <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Catatan Perubahan (Opsional)</label>
               <textarea
@@ -1110,6 +1182,7 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
               ></textarea>
             </div>
 
+            {/* Tombol Batal & Simpan */}
             <div className="grid grid-cols-2 gap-2 pt-2">
               <button
                 type="button"
@@ -1132,5 +1205,4 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
     </div>
   );
 }
-
 export { ModalDetailAset };
