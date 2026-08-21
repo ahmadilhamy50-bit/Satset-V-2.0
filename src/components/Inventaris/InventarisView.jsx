@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Icons } from '../../lib/initialData';
 import { supabase } from '../../lib/supabaseClient.js';
+import { compressImage } from '../../lib/utils.js';
 
 export default function InventarisView({
   role,
@@ -680,6 +681,25 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
   const [alasanKoreksi, setAlasanKoreksi] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // State untuk menambahkan/mengubah foto di edit
+  const [fotoBarangEdit, setFotoBarangEdit] = useState(item.fotoBarang || null);
+  const [isCompressingFotoEdit, setIsCompressingFotoEdit] = useState(false);
+
+  const handleFotoBarangEditChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsCompressingFotoEdit(true);
+    try {
+      const compressed = await compressImage(file);
+      setFotoBarangEdit(compressed);
+      triggerToast('📷 Foto aset berhasil dikompresi!');
+    } catch {
+      triggerToast('❌ Gagal mengompresi foto.');
+    } finally {
+      setIsCompressingFotoEdit(false);
+    }
+  };
+
   useEffect(() => {
     async function fetchHistory() {
       if (!item || !item.id) return;
@@ -733,7 +753,8 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
           kondisi: kondisiDb,
           lokasi_id: lokasiId || item.lokasiId,
           tahun_pengadaan: parseInt(tahunEdit) || item.tahun,
-          sumber_dana: sumberDanaEdit || item.sumberDana
+          sumber_dana: sumberDanaEdit || item.sumberDana,
+          foto_barang: fotoBarangEdit || null
         })
         .eq('id', item.id);
 
@@ -796,6 +817,7 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
           tahun: freshData.tahun_pengadaan,
           harga: Number(freshData.harga_perolehan || 0),
           sumberDana: freshData.sumber_dana,
+          fotoBarang: freshData.foto_barang || null, // ⚠️ TAMBAHKAN INI
           foto: freshData.qr_code_url || null
         };
 
@@ -1180,6 +1202,33 @@ function ModalDetailAset({ item, onClose, activeTheme, appData, setAppData, trig
                 onChange={(e) => setCatatan(e.target.value)}
                 className="w-full p-2 bg-slate-50 border rounded-xl text-xs text-slate-800"
               ></textarea>
+            </div>
+
+            {/* Input Foto Dari Edit Modal */}
+            <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+              <label className="text-[10px] font-bold text-slate-500 uppercase block">
+                📷 Foto Fisik Aset (Opsional)
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleFotoBarangEditChange}
+                disabled={isCompressingFotoEdit}
+                className="w-full text-[10px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-slate-800 file:text-white hover:file:bg-slate-900"
+              />
+              {isCompressingFotoEdit && <p className="text-[9px] text-amber-600 font-bold animate-pulse">Mengompresi foto...</p>}
+              {fotoBarangEdit && (
+                <div className="mt-1 relative w-20 h-20 rounded-lg overflow-hidden border border-slate-300">
+                  <img src={fotoBarangEdit} alt="Preview Foto Aset" className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setFotoBarangEdit(null)}
+                    className="absolute top-0.5 right-0.5 bg-rose-600 text-white w-4 h-4 rounded-full text-[9px] flex items-center justify-center font-bold"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Tombol Batal & Simpan */}
