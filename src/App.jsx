@@ -1429,6 +1429,7 @@ export default function App() {
             onSave={handleSaveTambahAset}
             kategoriList={appData.kategoriAsetList || ['Elektronik', 'Mebel', 'Atribut Kelas', 'Perlengkapan IBADAH']}
             lokasiList={appData.lokasiList || []}
+            inventarisList={appData.inventaris || []}
             activeTheme={activeTheme}
             triggerToast={triggerToast}
           />
@@ -1865,8 +1866,9 @@ function ModalUnifiedTransaction({ onClose, onSave, rasioOpsPct, inventarisList,
   );
 }
 
-// 💡 ModalTambahAset - Form tambah aset
-function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeTheme, triggerToast }) {
+// 💡 ModalTambahAset - Form tambah aset dengan fitur Autocomplete
+function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, inventarisList = [], activeTheme, triggerToast }) {
+  // State form
   const [nama, setNama] = useState('');
   const [kodeQr, setKodeQr] = useState('');
   const [kategori, setKategori] = useState(kategoriList[0] || 'Umum');
@@ -1878,6 +1880,47 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
   const [fotoBarang, setFotoBarang] = useState(null);
   const [isCompressingFoto, setIsCompressingFoto] = useState(false);
 
+  // State autocomplete
+  const [searchTerm, setSearchTerm] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [selectedSuggestion, setSelectedSuggestion] = useState(null);
+
+  // Handler autocomplete - pencarian
+  const handleSearchChange = (e) => {
+    const value = e.target.value;
+    setSearchTerm(value);
+    setNama(value);
+    
+    if (value.length > 1) {
+      const filtered = inventarisList
+        .filter(item => 
+          item.nama.toLowerCase().includes(value.toLowerCase())
+        )
+        .slice(0, 8); // Maksimal 8 saran
+      setSuggestions(filtered);
+      setShowSuggestions(filtered.length > 0);
+    } else {
+      setSuggestions([]);
+      setShowSuggestions(false);
+    }
+  };
+
+  // Pilih saran dari dropdown
+  const selectSuggestion = (item) => {
+    setNama(item.nama);
+    setKategori(item.kategori);
+    setLokasiId(item.lokasiId || '');
+    setSumberDana(item.sumberDana || 'BOS-APBN');
+    setHarga(item.harga ? item.harga.toLocaleString('id-ID') : '');
+    setTahun(item.tahun || new Date().getFullYear());
+    setSelectedSuggestion(item);
+    setShowSuggestions(false);
+    setSearchTerm(item.nama);
+    triggerToast(`📋 Data dari "${item.nama}" siap digunakan!`);
+  };
+
+  // Handler upload foto
   const handleFotoBarangChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1893,16 +1936,27 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
     }
   };
 
-  useEffect(() => {
-    if (lokasiList && lokasiList.length > 0 && !lokasiId) {
-      setLokasiId(lokasiList[0].id);
-    }
-  }, [lokasiList, lokasiId]);
+  // Reset form
+  const resetForm = () => {
+    setSearchTerm('');
+    setNama('');
+    setKodeQr('');
+    setKategori(kategoriList[0] || 'Umum');
+    setLokasiId(lokasiList[0]?.id || '');
+    setSumberDana('BOS-APBN');
+    setHarga('');
+    setTahun(new Date().getFullYear());
+    setKondisi('baik');
+    setFotoBarang(null);
+    setSelectedSuggestion(null);
+    setSuggestions([]);
+    setShowSuggestions(false);
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!nama.trim()) return triggerToast('Nama barang wajib diisi!');
-    if (!lokasiId) return triggerToast('Pilih lokasi penempatan barang!');
+    if (!nama.trim()) return triggerToast('⚠️ Nama barang wajib diisi!');
+    if (!lokasiId) return triggerToast('⚠️ Pilih lokasi penempatan barang!');
 
     onSave({
       nama,
@@ -1913,31 +1967,123 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
       tahun,
       harga: harga.replace(/[^0-9]/g, ''),
       sumberDana,
-      fotoBarang
+      fotoBarang,
+      clonedFrom: selectedSuggestion?.id || null
     });
+    
+    // Reset form setelah submit agar siap input berikutnya
+    resetForm();
+    triggerToast('✅ Aset tersimpan! Siap input aset berikutnya.');
   };
+
+  // Set default lokasi jika berubah
+  useEffect(() => {
+    if (lokasiList && lokasiList.length > 0 && !lokasiId) {
+      setLokasiId(lokasiList[0].id);
+    }
+  }, [lokasiList, lokasiId]);
 
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl my-auto">
         <div className="flex justify-between items-center border-b pb-2">
-          <h3 className="font-extrabold text-base text-slate-800">Registrasi Aset Baru</h3>
-          <button onClick={onClose} className="text-slate-400 font-bold text-sm">✕</button>
+          <div>
+            <h3 className="font-extrabold text-base text-slate-800">📦 Registrasi Aset Baru</h3>
+            {selectedSuggestion && (
+              <p className="text-[9px] text-emerald-600 font-bold mt-0.5">
+                📋 Clone dari: {selectedSuggestion.nama}
+              </p>
+            )}
+          </div>
+          <button onClick={onClose} className="text-slate-400 font-bold text-sm hover:text-slate-700">✕</button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div>
-            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Nama Barang / Aset *</label>
-            <input
-              type="text"
-              placeholder="Contoh: Proyektor Epson EB-X400"
-              value={nama}
-              onChange={(e) => setNama(e.target.value)}
-              required
-              className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
-            />
+          {/* 🔍 FIELD NAMA DENGAN AUTOCOMPLETE */}
+          <div className="relative">
+            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
+              🔍 Nama Barang / Aset *
+            </label>
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="Ketik nama aset... (contoh: Laptop, Meja, Proyektor)"
+                value={searchTerm}
+                onChange={handleSearchChange}
+                onFocus={() => {
+                  if (searchTerm.length > 1 && suggestions.length > 0) {
+                    setShowSuggestions(true);
+                  }
+                }}
+                onBlur={() => {
+                  setTimeout(() => setShowSuggestions(false), 200);
+                }}
+                className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800 pr-8"
+                required
+                autoFocus
+              />
+              <Icons.Search size={16} className="absolute right-3 top-3 text-slate-400" />
+            </div>
+
+            {/* Dropdown Saran */}
+            {showSuggestions && suggestions.length > 0 && (
+              <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-52 overflow-y-auto">
+                {suggestions.map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => selectSuggestion(item)}
+                    className="w-full text-left px-3 py-2 hover:bg-slate-50 border-b border-slate-100 last:border-0 transition-colors flex justify-between items-center group"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="font-bold text-xs text-slate-800 block truncate group-hover:text-emerald-700">
+                        {item.nama}
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        📍 {item.lokasi} • 🏷️ {item.kategori}
+                      </span>
+                    </div>
+                    <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full ml-2 shrink-0 group-hover:bg-emerald-100">
+                      Pilih →
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
+          {/* Indikator Clone */}
+          {selectedSuggestion && (
+            <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-[10px] text-emerald-800 flex items-center gap-2">
+              <span>📋</span>
+              <span className="flex-1">
+                <strong>Clone dari:</strong> {selectedSuggestion.nama}
+                <br />
+                <span className="text-[9px] text-emerald-600">
+                  Kode QR baru akan digenerate otomatis
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSuggestion(null);
+                  setSearchTerm('');
+                  setNama('');
+                  setKodeQr('');
+                  setKategori(kategoriList[0] || 'Umum');
+                  setLokasiId(lokasiList[0]?.id || '');
+                  setSumberDana('BOS-APBN');
+                  setHarga('');
+                  setTahun(new Date().getFullYear());
+                  triggerToast('🔄 Form direset');
+                }}
+                className="text-rose-500 hover:text-rose-700 font-bold text-[9px] shrink-0"
+              >
+                ✕ Reset
+              </button>
+            </div>
+          )}
+
+          {/* Form lainnya */}
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Kode Barang / QR</label>
@@ -2000,12 +2146,12 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
               <input
                 type="number"
                 value={tahun}
-                onChange={(e) => setTahun(e.target.value)}
+                onChange={(e) => setTahun(parseInt(e.target.value) || new Date().getFullYear())}
                 className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800"
               />
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Harga Perolehan (Rp)</label>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Harga (Rp)</label>
               <input
                 type="text"
                 inputMode="numeric"
@@ -2035,6 +2181,7 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
             </select>
           </div>
 
+          {/* Upload Foto */}
           <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
             <label className="text-[10px] font-bold text-slate-500 uppercase block">
               📷 Foto Fisik Aset (Opsional)
@@ -2061,12 +2208,27 @@ function ModalTambahAset({ onClose, onSave, kategoriList, lokasiList, activeThem
             )}
           </div>
 
-          <button
-            type="submit"
-            className={`w-full py-3 font-bold text-xs rounded-xl shadow ${activeTheme.button}`}
-          >
-            Simpan Aset ke Database
-          </button>
+          {/* Tombol Aksi */}
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={resetForm}
+              className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-[10px] rounded-xl transition-colors"
+            >
+              🔄 Reset Form
+            </button>
+            <button
+              type="submit"
+              className={`py-2.5 ${activeTheme.button} font-bold text-xs rounded-xl shadow`}
+            >
+              💾 Simpan Aset
+            </button>
+          </div>
+
+          {/* Jumlah aset terdaftar */}
+          <div className="text-center text-[9px] text-slate-400 border-t border-slate-100 pt-2">
+            Total aset terdaftar: <strong className="text-slate-600">{inventarisList.length}</strong> unit
+          </div>
         </form>
       </div>
     </div>
